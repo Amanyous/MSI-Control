@@ -51,6 +51,8 @@ final class PowerService: NSObject, PowerServiceProtocol, NSXPCListenerDelegate,
                     result = try fan.execute(on: ECBridgeConnection())
                 case .efi(let efi):
                     result = try JSONEncoder().encode(SystemEFI.perform(efi))
+                case .hybridPL1(let value):
+                    result = try JSONEncoder().encode(HybridSysctl.setPL1(value))
                 }
                 response.block(result, nil)
             } catch {
