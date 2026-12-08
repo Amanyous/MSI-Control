@@ -3,6 +3,25 @@ import IOKit
 import IOKit.hid
 
 public enum KeyboardHIDService {
+    // Used only by the serial lighting agent. Never share a session across queues.
+    public final class Session {
+        private let record: Record
+        private let transport: DeviceTransport
+        public init?(expectedDeviceID: UInt64) {
+            let (records, error) = enumerate()
+            let candidates = records.filter { $0.info.supportsTrial }
+            guard error == nil, candidates.count == 1, let record = candidates.first,
+                  record.info.id == expectedDeviceID else { return nil }
+            self.record = record
+            transport = DeviceTransport(device: record.device)
+            guard transport.open() == 0 else { return nil }
+        }
+        deinit { transport.close() }
+        public func perform(_ action: LightingAction) -> LightingReport {
+            let result = LightingTransaction.perform(action, device: record.info, transport: transport, alreadyOpen: true)
+            return LightingReport(createdAt: Date(), scan: LightingScan(devices: [record.info], error: nil), result: result)
+        }
+    }
     public static func scan() -> LightingReport {
         let (records, error) = enumerate()
         return LightingReport(createdAt: Date(), scan: LightingScan(devices: records.map(\.info), error: error), result: nil)

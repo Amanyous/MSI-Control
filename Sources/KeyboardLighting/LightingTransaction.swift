@@ -32,6 +32,7 @@ public struct LightingDevice: Codable, Sendable, Identifiable {
 public struct LightingScan: Codable, Sendable {
     public let devices: [LightingDevice]
     public let error: String?
+    public init(devices: [LightingDevice], error: String?) { self.devices = devices; self.error = error }
 
     public var candidates: [LightingDevice] { devices.filter(\.supportsTrial) }
     public var status: String {
@@ -60,12 +61,27 @@ public struct LightingReport: Codable, Sendable {
     public let createdAt: Date
     public let scan: LightingScan
     public let result: LightingResult?
+    public let timing: LightingTiming?
+    public init(createdAt: Date, scan: LightingScan, result: LightingResult?, timing: LightingTiming? = nil) {
+        self.createdAt = createdAt; self.scan = scan; self.result = result; self.timing = timing
+    }
 
     public func json() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(self)
+    }
+}
+
+public struct LightingTiming: Codable, Sendable {
+    public let frameCount: Int
+    public let meanTransportMilliseconds: Double
+    public let maximumTransportMilliseconds: Double
+    public init(frameCount: Int, meanTransportMilliseconds: Double, maximumTransportMilliseconds: Double) {
+        self.frameCount = frameCount
+        self.meanTransportMilliseconds = meanTransportMilliseconds
+        self.maximumTransportMilliseconds = maximumTransportMilliseconds
     }
 }
 
@@ -77,7 +93,7 @@ protocol LightingTransport {
 }
 
 enum LightingTransaction {
-    static func perform(_ action: LightingAction, device: LightingDevice, transport: any LightingTransport) -> LightingResult {
+    static func perform(_ action: LightingAction, device: LightingDevice, transport: any LightingTransport, alreadyOpen: Bool = false) -> LightingResult {
         guard device.supportsTrial else {
             return rejected(action, message: "接口与已知协议不匹配，未发送任何报文")
         }
@@ -88,17 +104,20 @@ enum LightingTransaction {
                                   message: "颜色没有变化，无需重复发送", trace: [])
         }
         var trace: [HIDTrace] = []
-        let openCode = transport.open()
+        let openCode = alreadyOpen ? 0 : transport.open()
         trace.append(HIDTrace(operation: "open (non-exclusive)", returnCode: hexCode(openCode), bytes: nil))
         guard openCode == 0 else {
             return LightingResult(action: action.title, reportsSent: 0, allReportsSent: false,
                                   message: "打开灯控接口失败（\(hexCode(openCode))）；请导出诊断", trace: trace)
         }
-        defer { transport.close() }
+        defer { if !alreadyOpen { transport.close() } }
         var sent = 0
         for report in reports {
             let writeCode = transport.send(report)
-            trace.append(HIDTrace(operation: "set feature report 2", returnCode: hexCode(writeCode), bytes: hexBytes(report)))
+            // Streaming frames do not need a full hex dump of every successful packet.
+            if !action.isIncrementalFrame || writeCode != 0 {
+                trace.append(HIDTrace(operation: "set feature report 2", returnCode: hexCode(writeCode), bytes: hexBytes(report)))
+            }
             guard writeCode == 0 else {
                 return LightingResult(action: action.title, reportsSent: sent, allReportsSent: false,
                                       message: "发送失败（\(hexCode(writeCode))，已发送 \(sent) 个报文）；请导出诊断", trace: trace)
@@ -122,5 +141,15 @@ enum LightingTransaction {
     }
 
     static func hexCode(_ value: Int32) -> String { String(format: "0x%08X", UInt32(bitPattern: value)) }
-    static func hexBytes(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02X", $0) }.joined(separator: " ") }
+    static func hexBytes(_ bytes: [UInt8]) -> String {
+        let digits = Array("0123456789ABCDEF".utf8)
+        var text = [UInt8]()
+        text.reserveCapacity(bytes.count * 3)
+        for byte in bytes {
+            if !text.isEmpty { text.append(32) }
+            text.append(digits[Int(byte >> 4)])
+            text.append(digits[Int(byte & 15)])
+        }
+        return String(decoding: text, as: UTF8.self)
+    }
 }

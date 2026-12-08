@@ -1,6 +1,6 @@
 import Foundation
 
-public enum LightingAction: Sendable {
+public enum LightingAction: Codable, Sendable {
     case turnOff
     case solid(red: UInt8, green: UInt8, blue: UInt8)
     case frame(colors: [LightingRGB], previous: [LightingRGB]? = nil)

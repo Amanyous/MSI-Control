@@ -99,12 +99,24 @@ public struct LightingConfiguration: Codable, Equatable, Sendable {
     public var colors: [LightingRGB] = Array(repeating: .defaultColor, count: zoneCount)
     public var brightness = 4
     public var period = 2.0
+    public var parameters = LightingParameters()
+
+    enum CodingKeys: String, CodingKey { case effect, colors, brightness, period, parameters }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        effect = try values.decode(LightingEffect.self, forKey: .effect)
+        colors = try values.decode([LightingRGB].self, forKey: .colors)
+        brightness = try values.decode(Int.self, forKey: .brightness)
+        period = try values.decode(Double.self, forKey: .period)
+        parameters = try values.decodeIfPresent(LightingParameters.self, forKey: .parameters) ?? LightingParameters()
+    }
 
     public init() {}
 
     public var isValid: Bool {
         colors.count == Self.zoneCount &&
-        (0...4).contains(brightness) && period.isFinite && Self.periodRange.contains(period)
+        (0...4).contains(brightness) && period.isFinite && Self.periodRange.contains(period) && parameters.isValid
     }
 
     public mutating func setColor(_ color: LightingRGB, zone: Int?) {
@@ -120,6 +132,7 @@ public struct LightingConfiguration: Codable, Equatable, Sendable {
         guard effect != .off else { return Array(repeating: .black, count: Self.zoneCount) }
         let elapsed = elapsed.isFinite ? max(0, elapsed) : 0
         let phase = elapsed.truncatingRemainder(dividingBy: period) / period
+        let travel = parameters.reverse ? -phase : phase
         let brightnessScale = Double(brightness) / 4
         switch effect {
         case .off:
@@ -128,30 +141,42 @@ public struct LightingConfiguration: Codable, Equatable, Sendable {
             return colors.map { $0.scaled(by: brightnessScale) }
         case .rainbow:
             return (0..<Self.zoneCount).map { zone in
-                LightingRGB.spectrum(at: Double(zone) / Double(Self.zoneCount) - phase).scaled(by: brightnessScale)
+                LightingRGB.spectrum(at: Double(zone) / Double(Self.zoneCount) * parameters.spectrumWidth - travel).scaled(by: brightnessScale)
             }
         case .breathing:
-            let envelope = (cos(min(phase, 1 - phase) * 2 * .pi) + 1) / 2
+            let active = max(0.05, 1 - parameters.darkHold)
+            let fade = active / 2
+            let adjusted = phase < fade ? phase / active :
+                (phase < fade + parameters.darkHold ? 0.5 : 0.5 + (phase - fade - parameters.darkHold) / active)
+            let envelope = parameters.minimumBrightness + (1 - parameters.minimumBrightness) * (cos(min(adjusted, 1 - adjusted) * 2 * .pi) + 1) / 2
             return colors.map { $0.scaled(by: brightnessScale * envelope) }
         case .colorCycle:
-            return Array(repeating: LightingRGB.spectrum(at: phase).scaled(by: brightnessScale), count: Self.zoneCount)
+            let color: LightingRGB
+            if parameters.customPalette {
+                let position = phase * Double(parameters.palette.count)
+                let index = Int(position) % parameters.palette.count
+                color = parameters.palette[index].mixed(with: parameters.palette[(index + 1) % parameters.palette.count], fraction: position - floor(position))
+            } else { color = LightingRGB.spectrum(at: phase) }
+            return Array(repeating: color.scaled(by: brightnessScale), count: Self.zoneCount)
         case .wave:
             return colors.enumerated().map { zone, color in
                 let position = Double(zone) / Double(Self.zoneCount)
-                let envelope = pow((cos((position - phase) * 2 * .pi) + 1) / 2, 2)
+                let envelope = pow((cos((position - travel) * 2 * .pi) + 1) / 2, 2 / parameters.waveWidth)
                 return color.scaled(by: brightnessScale * envelope)
             }
         case .ripple:
             return colors.enumerated().map { zone, color in
-                let distance = abs(2 * Double(zone) / Double(Self.zoneCount - 1) - 1)
-                let envelope = pow((cos((phase - distance * 0.45) * 2 * .pi) + 1) / 2, 3)
+                let position = Double(zone) / Double(Self.zoneCount - 1)
+                let distance = abs(position - parameters.origin) / max(parameters.origin, 1 - parameters.origin)
+                let envelope = pow((cos((travel - distance * parameters.spread) * 2 * .pi) + 1) / 2, 3)
                 return color.scaled(by: brightnessScale * envelope)
             }
         case .roulette:
             let color = LightingRGB.spectrum(at: phase)
             return (0..<Self.zoneCount).map { zone in
-                let distance = (phase - Double(zone) / Double(Self.zoneCount) + 1).truncatingRemainder(dividingBy: 1)
-                return color.scaled(by: brightnessScale * max(0, 1 - distance * 3))
+                let position = Double(zone) / Double(Self.zoneCount)
+                let distance = (phase - (parameters.reverse ? -position : position) + 2).truncatingRemainder(dividingBy: 1)
+                return color.scaled(by: brightnessScale * max(0, 1 - distance / parameters.trail))
             }
         }
     }
@@ -159,5 +184,35 @@ public struct LightingConfiguration: Codable, Equatable, Sendable {
     public static func restore(from data: Data?) -> LightingConfiguration {
         guard let data, let value = try? JSONDecoder().decode(Self.self, from: data), value.isValid else { return Self() }
         return value
+    }
+}
+
+public struct LightingParameters: Codable, Equatable, Sendable {
+    public var reverse = false
+    public var spectrumWidth = 1.0
+    public var minimumBrightness = 0.0
+    public var darkHold = 0.0
+    public var customPalette = false
+    public var palette: [LightingRGB] = [.defaultColor, LightingRGB(red: 0, green: 100, blue: 255), LightingRGB(red: 0, green: 255, blue: 80)]
+    public var waveWidth = 1.0
+    public var origin = 0.5
+    public var spread = 0.45
+    public var trail = 1.0 / 3
+    public init() {}
+    public var isValid: Bool {
+        [(spectrumWidth, 0.25...4), (minimumBrightness, 0...1), (darkHold, 0...0.8),
+         (waveWidth, 0.25...4), (origin, 0...1), (spread, 0.1...1), (trail, 0.05...1)]
+            .allSatisfy { $0.0.isFinite && $0.1.contains($0.0) } &&
+        (2...8).contains(palette.count)
+    }
+}
+
+extension LightingRGB {
+    public func mixed(with other: LightingRGB, fraction: Double) -> LightingRGB {
+        let fraction = fraction.isFinite ? min(1, max(0, fraction)) : 0
+        func channel(_ a: UInt8, _ b: UInt8) -> UInt8 {
+            UInt8((Double(a) * (1 - fraction) + Double(b) * fraction).rounded())
+        }
+        return LightingRGB(red: channel(red, other.red), green: channel(green, other.green), blue: channel(blue, other.blue))
     }
 }
