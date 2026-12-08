@@ -7,6 +7,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "MSIControl", targets: ["MSIControl"]),
+        .executable(name: "MSIKeyLightAgent", targets: ["MSIKeyLightAgent"]),
         .executable(name: "MSIECHelper", targets: ["MSIECHelper"]),
         .executable(name: "MSIPowerService", targets: ["MSIPowerService"]),
         .executable(name: "MSISensorProbe", targets: ["MSISensorProbe"]),
@@ -28,6 +29,8 @@ let package = Package(
         .testTarget(name: "CPUPowerTests", dependencies: ["ECControl"], path: "Tests/CPUPowerTests", exclude: ["CPUModelChecks.cpp", "PowerPolicyChecks.cpp"]),
         .target(name: "SystemSensors"),
         .target(name: "KeyboardLighting"),
+        .executableTarget(name: "MSIKeyLightAgent", dependencies: ["KeyboardLighting"]),
+        .executableTarget(name: "LightingPlaybackChecks", dependencies: ["KeyboardLighting"], path: "Tests/LightingPlaybackChecks"),
         .executableTarget(name: "SystemSensorChecks", dependencies: ["SystemSensors"], path: "Tests/SystemSensorChecks"),
         .executableTarget(name: "MSISensorProbe", dependencies: ["SystemSensors", "ECControl"]),
         .executableTarget(name: "MSIECHelper", dependencies: ["ECControl"]),
