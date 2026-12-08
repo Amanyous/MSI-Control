@@ -9,13 +9,17 @@ public struct BatteryStatus: Equatable, Sendable {
     public let isPresent: Bool
     public let healthPercent: Double?
     public let powerWatts: Double?
+    public let remainingCapacity: Int?
+    public let fullChargeCapacity: Int?
     public let source: String
 
-    public init(percent: Int? = nil, isCharging: Bool = false, externalPower: Bool = false, isPresent: Bool = false, healthPercent: Double? = nil, powerWatts: Double? = nil, source: String = "系统") {
+    public init(percent: Int? = nil, isCharging: Bool = false, externalPower: Bool = false, isPresent: Bool = false, healthPercent: Double? = nil, powerWatts: Double? = nil, remainingCapacity: Int? = nil, fullChargeCapacity: Int? = nil, source: String = "系统") {
         self.percent = percent; self.isCharging = isCharging
         self.externalPower = externalPower; self.isPresent = isPresent
         self.healthPercent = healthPercent
         self.powerWatts = powerWatts
+        self.remainingCapacity = remainingCapacity
+        self.fullChargeCapacity = fullChargeCapacity
         self.source = source
     }
 
