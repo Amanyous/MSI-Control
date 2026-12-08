@@ -139,14 +139,14 @@ struct KeyboardLightingChecks {
         expectEqual(result.reportsSent, 1)
     }
 
-    func testSaveSendsOnlyTheDocumentedFlashCommand() {
+    func testPersistentSessionDoesNotReopenOrCloseForEachFrame() {
         let transport = FakeTransport()
-        let result = LightingTransaction.perform(.save, device: device(), transport: transport)
-        let expected: [UInt8] = [2, 0xA0] + Array(repeating: 0, count: 62)
-        expectEqual(transport.writes, [expected])
-        expectEqual(transport.events, ["open", "write", "close"])
-        expectEqual(result.reportsSent, 1)
-        expectTrue(result.allReportsSent)
+        let colors = Array(repeating: LightingRGB.defaultColor, count: 24)
+        let result = LightingTransaction.perform(.frame(colors: colors, previous: Array(repeating: .black, count: 24)),
+                                                device: device(), transport: transport, alreadyOpen: true)
+        expectEqual(transport.events, ["write", "write"])
+        expectEqual(result.reportsSent, 2)
+        expectTrue(result.allReportsSent && !transport.writes.contains { $0[1] == 0xA0 })
     }
 
     func testDiagnosticRetainsFailuresAndDescriptorLayout() throws {
@@ -497,7 +497,7 @@ struct RunKeyboardLightingChecks {
             ("testOptionalReadFailureRemainsVisibleInTrace", checks.testOptionalReadFailureRemainsVisibleInTrace),
             ("testNoReadIsIssuedForUnknownReplyLayout", checks.testNoReadIsIssuedForUnknownReplyLayout),
             ("testLoadSavedOnlySendsDocumentedLoadCommand", checks.testLoadSavedOnlySendsDocumentedLoadCommand),
-            ("testSaveSendsOnlyTheDocumentedFlashCommand", checks.testSaveSendsOnlyTheDocumentedFlashCommand),
+            ("testPersistentSessionDoesNotReopenOrCloseForEachFrame", checks.testPersistentSessionDoesNotReopenOrCloseForEachFrame),
             ("testDiagnosticRetainsFailuresAndDescriptorLayout", checks.testDiagnosticRetainsFailuresAndDescriptorLayout),
             ("testZoneGroupsKeepColorsAndCoverAll24ZonesExactlyOnce", checks.testZoneGroupsKeepColorsAndCoverAll24ZonesExactlyOnce),
             ("testDistinctZoneColorsHaveNonoverlappingMasksAndBoundedReportCount", checks.testDistinctZoneColorsHaveNonoverlappingMasksAndBoundedReportCount),

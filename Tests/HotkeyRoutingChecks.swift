@@ -1,6 +1,25 @@
 @main
 struct HotkeyRoutingChecks {
     static func main() {
+        assert(HotkeyRouting.isPerformanceKey(90, fnPressed: false, otherModifiers: false, repeating: false, elapsed: 1))
+        assert(HotkeyRouting.isPerformanceKey(90, fnPressed: true, otherModifiers: false, repeating: false, elapsed: 1))
+        assert(!HotkeyRouting.isPerformanceKey(90, fnPressed: false, otherModifiers: true, repeating: false, elapsed: 1))
+        assert(!HotkeyRouting.isPerformanceKey(90, fnPressed: false, otherModifiers: false, repeating: true, elapsed: 1))
+        assert(!HotkeyRouting.isPerformanceKey(90, fnPressed: false, otherModifiers: false, repeating: false, elapsed: 0.1))
+        assert(HotkeyRouting.isPerformanceKey(98, fnPressed: true, otherModifiers: false, repeating: false, elapsed: 1))
+        assert(!HotkeyRouting.isPerformanceKey(98, fnPressed: false, otherModifiers: false, repeating: false, elapsed: 1))
+        assert(!HotkeyRouting.isPerformanceKey(98, fnPressed: true, otherModifiers: true, repeating: false, elapsed: 1))
+        assert(!HotkeyRouting.isPerformanceKey(98, fnPressed: true, otherModifiers: false, repeating: true, elapsed: 1))
+        assert(!HotkeyRouting.isPerformanceKey(98, fnPressed: true, otherModifiers: false, repeating: false, elapsed: 0.1))
+        for key: Int64 in [64, 79, 80, 97, 100, 101] {
+            assert(!HotkeyRouting.isPerformanceKey(key, fnPressed: true, otherModifiers: false, repeating: false, elapsed: 1))
+        }
+        assert(HotkeyRouting.nextPerformanceMode(after: 0, in: [0, 1, 2, 3, 4]) == 1)
+        assert(HotkeyRouting.nextPerformanceMode(after: 4, in: [0, 1, 2, 3, 4]) == 0)
+        assert(HotkeyRouting.nextPerformanceMode(after: 3, in: [0, 1, 2, 3]) == 0)
+        assert(HotkeyRouting.nextPerformanceMode(after: 4, in: [0, 1, 2, 3]) == 0)
+        assert(HotkeyRouting.nextPerformanceMode(after: nil, in: [0, 1]) == 0)
+        assert(HotkeyRouting.nextPerformanceMode(after: 0, in: [Int]()) == nil)
         assert(HotkeyRouting.isBacklightKey(100, fnPressed: true))
         assert(!HotkeyRouting.isBacklightKey(100, fnPressed: false))
         for key: Int64 in [53, 79, 80, 96, 97, 98, 101] {

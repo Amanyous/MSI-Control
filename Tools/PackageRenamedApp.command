@@ -23,6 +23,8 @@ fi
 [[ ! -e "$target_app" ]] || { print -u2 "Output already exists"; exit 1; }
 ditto "$base_app" "$target_app"
 cp "$binary" "$target_app/Contents/MacOS/MSIControl"
+cp "${binary:h}/MSIKeyLightAgent" "$target_app/Contents/MacOS/MSIKeyLightAgent"
+codesign --force --identifier MSIKeyLightAgent --sign "$identity" "$target_app/Contents/MacOS/MSIKeyLightAgent"
 power_service="${binary:h}/MSIPowerService"
 [[ -x "$power_service" ]] || { print -u2 "Build MSIPowerService before packaging"; exit 1; }
 cp "$power_service" "$target_app/Contents/MacOS/MSIPowerService"

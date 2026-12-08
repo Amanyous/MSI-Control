@@ -18,6 +18,23 @@ struct BatteryModelChecks {
         require(await backend.counts() == [1, 0, 0, 0])
         print("PASS battery refresh is independent of EC")
 
+        require(model.battery.remainingCapacity == nil && model.battery.fullChargeCapacity == nil)
+        for current in [-2000, 0, 2000] {
+            let telemetry = BatteryModel(
+                readBattery: { BatteryStatus(percent: 90, externalPower: true, isPresent: true) },
+                readECBattery: {
+                    ECBatteryReading(designCapacity: 5700, fullChargeCapacity: 5030,
+                                     remainingCapacity: 4288, voltageMillivolts: 16000,
+                                     currentMilliamps: current)
+                })
+            await telemetry.refreshBattery()
+            require(telemetry.battery.remainingCapacity == 4288)
+            require(telemetry.battery.fullChargeCapacity == 5030)
+            require(telemetry.battery.source == "EC")
+            require(telemetry.battery.powerWatts == Double(current) * 0.016)
+        }
+        print("PASS structured EC capacity and signed charging, idle and discharge power")
+
         await model.refreshEC()
         require(model.canApply && model.selectedLimit == 80 && model.appliedDescription == "80%")
         model.selectedLimit = 60

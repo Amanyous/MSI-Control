@@ -86,6 +86,20 @@ struct RunLightingModelChecks {
         observation.cancel()
         print("PASS continuous frames keep page publications at zero, status stable and controls available")
 
+        let beforeBlockedUI = await backend.count()
+        blockUI()
+        let afterBlockedUI = await backend.count()
+        precondition(afterBlockedUI > beforeBlockedUI + 2, "UI actor must not schedule animation frames")
+        print("PASS lighting advances while the UI actor is blocked")
+
+        let beforeModeChange = await backend.count()
+        controlled.configuration.effect = .wave
+        try await waitUntil { controlled.isAnimating && !controlled.isBusy }
+        try await waitUntil { await backend.count() > beforeModeChange + 3 }
+        let modeConcurrency = await backend.maximumConcurrent()
+        precondition(modeConcurrency == 1)
+        print("PASS changing a running effect continues playback without overlapping writes or another Apply")
+
         controlled.stopAnimation()
         try await Task.sleep(for: .milliseconds(300))
         let stoppedCount = await backend.count()
@@ -224,6 +238,9 @@ struct RunLightingModelChecks {
         print("PASS startup restores the applied effect once; edits, failed writes and missing snapshots are safe")
         print("Model checks passed with a fake backend; no hardware accessed.")
     }
+
+    @MainActor
+    static func blockUI() { Thread.sleep(forTimeInterval: 0.2) }
 
     @MainActor
     static func waitUntil(_ condition: () async -> Bool) async throws {
