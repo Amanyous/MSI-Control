@@ -4,7 +4,7 @@ import PowerServiceProtocol
 import ServiceManagement
 
 enum PerformanceAdministrator {
-    private static let serviceRevision = 2
+    private static let serviceRevision = 3
     private static let revisionKey = "mcontrol.hardwareServiceRevision"
     private static let registrationLock = NSLock()
 

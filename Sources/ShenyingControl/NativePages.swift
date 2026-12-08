@@ -96,7 +96,7 @@ struct DashboardPage: View {
                     Text(t("systemMonitor")).font(.headline)
                     Spacer()
                     if (monitor.sensors.temperature.value ?? 0) > 85 {
-                        Label("温度偏高", systemImage: "exclamationmark.triangle.fill")
+                        Label(bilingual("温度偏高", "High temperature"), systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
                             .font(.caption)
                     }
@@ -114,7 +114,8 @@ struct DashboardPage: View {
                     SensorMetric(title: t("cpuFrequency"), reading: monitor.displayedFrequency, displayValue: displayValues[1], isBootSweeping: isBootSweeping, unit: "GHz", maximum: maxima[1])
                 }
                 .buttonStyle(.plain)
-                .help("CPU 频率详情")
+                .frame(maxWidth: .infinity)
+                .help(bilingual("CPU 频率详情", "CPU frequency details"))
                 SensorMetric(title: t("cpuPower"), reading: monitor.sensors.power, displayValue: displayValues[4], isBootSweeping: isBootSweeping, unit: "W", maximum: maxima[4])
                 SensorMetric(
                     title: t("cpuUsage"),
@@ -129,6 +130,7 @@ struct DashboardPage: View {
                     maximum: maxima[5]
                 )
                 }
+                .frame(maxWidth: .infinity)
                 Text("GPU").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     .padding(.top, 6)
                 LazyVGrid(
@@ -141,12 +143,14 @@ struct DashboardPage: View {
                     SensorMetric(title: "GPU 占用", reading: SensorReading(value: monitor.gpuStatus?.coreUsage, source: "NVAccel · GPU Core Utilization %", issue: nil), displayValue: displayValues[7], isBootSweeping: isBootSweeping, unit: "%", maximum: maxima[7], sourceLabel: "Core Usage")
                     SensorMetric(title: "GPU 视频解码", reading: SensorReading(value: monitor.gpuStatus?.videoDecodeUsage, source: "NVAccel · GPU Video Decode Utilization %", issue: nil), displayValue: displayValues[8], isBootSweeping: isBootSweeping, unit: "%", maximum: maxima[8], sourceLabel: "Video Engine")
                 }
-                Text("散热").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                Text(bilingual("散热", "Cooling")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     .padding(.top, 6)
                 LazyVGrid(columns: metricColumns, alignment: .center, spacing: 20) {
                     SensorMetric(title: t("sensorFanSpeed"), reading: monitor.sensors.fan, displayValue: displayValues[2], isBootSweeping: isBootSweeping, unit: "RPM", maximum: maxima[2], decimals: 0)
                     SensorMetric(title: t("sensorFan2Speed"), reading: monitor.sensors.fan2, displayValue: displayValues[3], isBootSweeping: isBootSweeping, unit: "RPM", maximum: maxima[3], decimals: 0)
                 }
+                .frame(maxWidth: .infinity)
             }
             Divider()
             VStack(alignment: .leading, spacing: 12) {
@@ -168,13 +172,13 @@ struct DashboardPage: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 380)
+                .frame(minWidth: 0, idealWidth: 380, maxWidth: 400, alignment: .trailing)
                 .disabled(model.performanceBusy || !model.powerControlAvailable)
                 }
                 Button {
                     model.restorePower()
                 } label: {
-                    Label("恢复原始设置", systemImage: "arrow.uturn.backward")
+                    Label(bilingual("恢复原始设置", "Restore Original Settings"), systemImage: "arrow.uturn.backward")
                 }
                 .disabled(model.performanceBusy || !model.canRestorePower)
             }
@@ -189,7 +193,7 @@ struct DashboardPage: View {
                         statusRow(t("coresThreads"), "\(monitor.physicalCPUs) / \(monitor.logicalCPUs)")
                         statusRow("电池健康度", model.battery.battery.healthPercent.map { String(format: "%.1f%% · 正常", $0) } ?? "—")
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     Divider()
                     VStack(alignment: .leading, spacing: 8) {
                         statusRow("内存使用率", monitor.memorySummary)
@@ -203,7 +207,7 @@ struct DashboardPage: View {
                             .animation(reduceMotion ? nil : .spring(duration: 0.5), value: displayMemoryFraction)
                         if let disk = monitor.diskInfo {
                             HStack {
-                                Text("磁盘 (\(disk.name))").foregroundStyle(.secondary)
+                                Text(bilingual("磁盘 (\(disk.name))", "Disk (\(disk.name))")).foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                     .help(disk.name)
@@ -214,7 +218,7 @@ struct DashboardPage: View {
                                     .contentTransition(.numericText())
                             }
                             .frame(maxWidth: .infinity)
-                            .help("已用空间与主磁盘总容量")
+                            .help(bilingual("已用空间与主磁盘总容量", "Used space and total capacity of the main disk"))
                             ProgressView(value: displayDiskFraction)
                                 .progressViewStyle(DiskCapacityProgressStyle(
                                     color: displayDiskFraction > 0.9 ? .red : .accentColor
@@ -231,14 +235,14 @@ struct DashboardPage: View {
                         statusRow("系统运行时间", monitor.uptimeSummary)
                     }
                     .padding(.trailing, 4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
             }
+            .frame(maxWidth: 850, alignment: .leading)
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
-            .frame(maxWidth: 1000, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .toolbar {
             ToolbarItem {
@@ -274,7 +278,7 @@ struct DashboardPage: View {
                             showCopyToast = false
                         }
                     } label: {
-                        Label(copyFeedback ? "✓ 已复制" : t("copySample"), systemImage: copyFeedback ? "checkmark" : "doc.on.doc")
+                        Label(copyFeedback ? bilingual("已复制", "Copied") : t("copySample"), systemImage: copyFeedback ? "checkmark" : "doc.on.doc")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -284,7 +288,7 @@ struct DashboardPage: View {
         }
         .overlay(alignment: .top) {
             if showCopyToast {
-                ToastView(message: "采样命令已复制")
+                ToastView(message: bilingual("采样命令已复制", "Sampling command copied"))
                     .padding(.top, 12)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -550,6 +554,7 @@ struct FanPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     Text(t("mode")).font(.headline).padding(.bottom, 8)
                 Picker("", selection: Binding(get: {
@@ -591,16 +596,16 @@ struct FanPage: View {
                     .disabled(isAutoMode || model.fanModeBusy)
                     .opacity(isAutoMode ? 0.5 : 1)
                     .help(canEdit ? t("strongCooling") : t("自动模式下由系统接管，无法开启强冷"))
-                Toggle("智能启停（低温停转）", isOn: Binding(
+                Toggle(bilingual("智能启停（低温停转）", "Zero RPM at Low Temperature"), isOn: Binding(
                     get: { model.zeroRPM }, set: { model.setZeroRPM($0) }
                 ))
                 .disabled(!canEdit || model.fixedFanSpeed || !model.editableCurve.contains { $0.temperature < 45 })
-                .help("仅将当前风扇低于 45°C 的曲线节点设为 0%；实际停转由固件决定，点击应用后生效。")
+                .opacity(isAutoMode ? 0.5 : 1)
+                .help(bilingual("仅将当前风扇低于 45°C 的曲线节点设为 0%；实际停转由固件决定，点击应用后生效。", "Set this fan's curve points below 45°C to 0%. Firmware determines whether it stops. Takes effect after Apply."))
                 if !model.fanModeStatus.isEmpty {
                     Text(translated(model.fanModeStatus)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 }
-                Divider()
                 VStack(alignment: .leading, spacing: 8) {
                 Text(t("fanCurve")).font(.headline)
                 Picker(t("fan_3e41bc3f"), selection: $model.selectedCurveFan) {
@@ -609,29 +614,32 @@ struct FanPage: View {
                 }.pickerStyle(.segmented)
                 .disabled(!canEdit)
                 if !isAutoMode {
-                    Picker("调节方式", selection: Binding(get: { model.fixedFanSpeed }, set: {
+                    Picker(bilingual("调节方式", "Control Method"), selection: Binding(get: { model.fixedFanSpeed }, set: {
                         model.setFanAdjustmentMode($0)
                     })) {
-                        Text("按曲线调节").tag(false)
-                        Text("固定转速").tag(true)
+                        Text(bilingual("按曲线调节", "Fan Curve")).tag(false)
+                        Text(bilingual("固定转速", "Fixed Output")).tag(true)
                     }
                     .pickerStyle(.segmented)
                     .disabled(!canEdit)
                 }
                 if model.fixedFanSpeed && !isAutoMode {
                     HStack(alignment: .center, spacing: 12) {
-                        Text("输出比例").frame(width: 70, alignment: .leading)
+                        Text(bilingual("输出比例", "Output")).frame(width: 70, alignment: .leading)
                         Slider(value: Binding(get: { model.editableCurve.first?.speed ?? 40 }, set: {
                             model.setFixedSpeed($0)
                         }), in: 20...100, step: 1)
+                        .tint(.accentColor)
+                        .frame(maxWidth: .infinity)
                         Text("\(Int(model.editableCurve.first?.speed ?? 40))%")
                             .monospacedDigit().frame(width: 52, alignment: .trailing)
                     }
                     .disabled(!canEdit)
                 } else {
                 FanCurveChart(model: model, monitor: model.monitor, canEdit: canEdit)
+                .frame(maxWidth: .infinity)
                 .grayscale(isAutoMode ? 1 : 0)
-                .opacity(isAutoMode ? 0.5 : 1)
+                .opacity(isAutoMode ? 0.4 : 1)
                 Group {
                 if model.selectedCurveFan == 0 {
                     VStack(alignment: .leading, spacing: 6) {
@@ -647,14 +655,16 @@ struct FanPage: View {
                     }
                 }
                 }
-                .opacity(isAutoMode ? 0.5 : 1)
+                .frame(maxWidth: .infinity)
+                .grayscale(isAutoMode ? 1 : 0)
+                .opacity(isAutoMode ? 0.4 : 1)
                 }
                 }
             }
+            .frame(maxWidth: 800, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -698,8 +708,12 @@ private struct FanCurveChart: View {
     @ObservedObject var monitor: SystemMonitor
     let canEdit: Bool
     @State private var draggedIndex: Int?
+    @State private var hoveredTemperature: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var temperatures: [Double] { Array(Set(model.editableCurve.map(\.temperature))).sorted() }
+    private var hoveredPoint: CurvePoint? {
+        model.editableCurve.first { $0.temperature == hoveredTemperature }
+    }
     private var temperatureDomain: ClosedRange<Double> {
         let lower = temperatures.first ?? 0
         return lower...max(lower + 1, temperatures.last ?? 100)
@@ -716,6 +730,11 @@ private struct FanCurveChart: View {
                     RuleMark(x: .value("CPU °C", temperature))
                         .foregroundStyle(Color.accentColor)
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                }
+                if let point = hoveredPoint {
+                    RuleMark(x: .value("°C", point.temperature))
+                        .foregroundStyle(.secondary)
+                        .lineStyle(StrokeStyle(lineWidth: 1))
                 }
                 }
                 .chartXScale(domain: temperatureDomain)
@@ -739,7 +758,7 @@ private struct FanCurveChart: View {
                 .chartOverlay { proxy in
                     GeometryReader { geometry in
                         // Keep the live label outside Charts' retained mark annotations.
-                        if let anchor = proxy.plotFrame,
+                        if hoveredPoint == nil, let anchor = proxy.plotFrame,
                            let temperature = monitor.sensors.temperature.value,
                            temperature.isFinite, temperatureDomain.contains(temperature),
                            let x = proxy.position(forX: temperature) {
@@ -756,9 +775,38 @@ private struct FanCurveChart: View {
                                 )
                                 .allowsHitTesting(false)
                         }
-                        if canEdit, let anchor = proxy.plotFrame {
+                        if let point = hoveredPoint, let anchor = proxy.plotFrame,
+                           let x = proxy.position(forX: point.temperature) {
+                            let frame = geometry[anchor]
+                            Text("\(Int(point.temperature))°C · \(Int(point.speed))%")
+                                .font(.caption).monospacedDigit()
+                                .lineLimit(1).fixedSize()
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(.regularMaterial, in: Capsule())
+                                .position(
+                                    x: min(max(frame.minX + 58, frame.minX + x), max(frame.minX + 58, frame.maxX - 58)),
+                                    y: frame.minY - 16
+                                )
+                                .allowsHitTesting(false)
+                        }
+                        if let anchor = proxy.plotFrame {
                             let frame = geometry[anchor]
                             Rectangle().fill(.clear).contentShape(Rectangle())
+                                .onContinuousHover { phase in
+                                    switch phase {
+                                    case .active(let location):
+                                        guard frame.contains(location),
+                                              let temperature: Double = proxy.value(atX: location.x - frame.minX) else {
+                                            hoveredTemperature = nil
+                                            return
+                                        }
+                                        hoveredTemperature = temperatures.min {
+                                            abs($0 - temperature) < abs($1 - temperature)
+                                        }
+                                    case .ended:
+                                        hoveredTemperature = nil
+                                    }
+                                }
                                 .gesture(DragGesture(minimumDistance: 0)
                                     .onChanged { gesture in
                                         guard canEdit else { return }
@@ -783,8 +831,15 @@ private struct FanCurveChart: View {
                 .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8), value: model.editableCurve)
                 .animation(reduceMotion ? nil : .linear(duration: 0.5), value: monitor.sensors.temperature.value)
                 .padding(.top, 20)
-                .onChange(of: model.selectedCurveFan) { _, _ in draggedIndex = nil }
-                .onChange(of: canEdit) { _, _ in draggedIndex = nil }
+                .help(bilingual("悬停查看温度节点与输出比例；手动模式可拖拽节点，点击应用后生效。", "Hover to inspect temperature and output. Drag nodes in Manual mode; use Apply to save."))
+                .onChange(of: model.selectedCurveFan) { _, _ in
+                    draggedIndex = nil
+                    hoveredTemperature = nil
+                }
+                .onChange(of: canEdit) { _, _ in
+                    draggedIndex = nil
+                    hoveredTemperature = nil
+                }
     }
     private func distance(_ point: CurvePoint, _ proxy: ChartProxy, _ frame: CGRect, _ location: CGPoint) -> Double {
         guard let x = proxy.position(forX: point.temperature), let y = proxy.position(forY: point.speed) else { return .infinity }
@@ -801,6 +856,8 @@ private struct CurveSlider: View {
         HStack(alignment: .center, spacing: 12) {
             Text("\(Int(point.temperature)) °C").frame(width: 50, alignment: .leading)
             Slider(value: Binding(get: { point.speed }, set: { point.speed = $0; onChange() }), in: (allowsZero && point.temperature < 45 ? 0.0 : 20.0)...100, step: 1)
+                .tint(.accentColor)
+                .frame(maxWidth: .infinity)
                 .disabled(isDisabled)
                 .accessibilityLabel("\(Int(point.temperature)) °C")
             Text("\(Int(point.speed))%").monospacedDigit().frame(width: 52, alignment: .trailing)
@@ -812,18 +869,22 @@ private struct CurveSlider: View {
 
 struct LightingPage: View {
     @ObservedObject var lighting: KeyboardLightingModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingDiagnostics = false
     @State private var showingApplied = false
 
     var body: some View {
-        GeometryReader { geometry in
         ScrollView {
-        HStack(alignment: .top, spacing: 0) {
+        HStack(alignment: .top, spacing: 32) {
         VStack(alignment: .leading, spacing: 16) {
             Text(translated(lighting.status))
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            LabeledContent(t("mode")) {
+            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 12) {
+            Text(label("基础控制", "Basic Controls")).font(.subheadline).bold().foregroundStyle(.secondary)
+                .gridCellColumns(3)
+            GridRow {
+                parameterLabel(t("mode"))
                 Picker(t("mode"), selection: $lighting.configuration.effect) {
                     ForEach(LightingEffect.allCases) { effect in
                         Text(effectTitle(effect)).tag(effect)
@@ -832,32 +893,43 @@ struct LightingPage: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .disabled(lighting.isBusy)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: 0, height: 0)
             }
-                HStack(spacing: 12) {
-                    Text(t("brightness")).frame(width: 64, alignment: .leading)
+                GridRow {
+                    parameterLabel(t("brightness"))
                     Slider(value: Binding(get: { Double(lighting.configuration.brightness) },
                         set: { lighting.configuration.brightness = Int($0.rounded()) }), in: 0...4, step: 1)
-                    Text("\(lighting.configuration.brightness)/4").monospacedDigit().frame(width: 48, alignment: .trailing)
+                        .frame(maxWidth: .infinity)
+                    Text("\(lighting.configuration.brightness)/4").monospacedDigit().lineLimit(1).gridColumnAlignment(.trailing)
+                        .fixedSize()
                         .contentTransition(.numericText())
                         .animation(.spring(duration: 0.2), value: lighting.configuration.brightness)
                 }
                 .disabled(lighting.isBusy || lighting.configuration.effect == .off)
-            HStack(spacing: 12) {
-                Text(t("period")).frame(width: 64, alignment: .leading)
+            GridRow {
+                parameterLabel(t("period"))
                 Slider(value: $lighting.configuration.period, in: LightingConfiguration.periodRange, step: 0.5)
-                Text(String(format: "%.1f s", lighting.configuration.period)).monospacedDigit().frame(width: 56, alignment: .trailing)
+                    .frame(maxWidth: .infinity)
+                Text(String(format: "%.1f s", lighting.configuration.period)).monospacedDigit().lineLimit(1).gridColumnAlignment(.trailing)
+                    .fixedSize()
                     .contentTransition(.numericText())
                     .animation(.spring(duration: 0.2), value: lighting.configuration.period)
             }
             .disabled(lighting.isBusy || !lighting.configuration.effect.isAnimated)
             .opacity(lighting.configuration.effect.isAnimated ? 1 : 0.5)
-            HStack(spacing: 10) {
-            Button { lighting.loadSaved() } label: {
-                Label(t("savedLighting"), systemImage: "arrow.counterclockwise")
+            if lighting.configuration.effect.isAnimated {
+            Divider()
+                .opacity(0.5)
+                .padding(.vertical, 12)
+                .gridCellColumns(3)
+                .gridCellUnsizedAxes(.horizontal)
+            Text(label("模式专属控制", "Effect Controls")).font(.subheadline).bold().foregroundStyle(.secondary)
+                .gridCellColumns(3)
+            effectParameters
             }
-            .buttonStyle(.bordered)
-            .disabled(!lighting.canControl)
-            }.controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if lighting.configuration.effect.usesSelectedColors {
                 Divider()
                 HStack {
@@ -872,7 +944,7 @@ struct LightingPage: View {
                         .buttonStyle(.bordered).controlSize(.small)
                         .disabled(lighting.isBusy)
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 8), count: 6), alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 60), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 12) {
                     ForEach(0..<LightingConfiguration.zoneCount, id: \.self) { zone in
                         Button {
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
@@ -880,20 +952,22 @@ struct LightingPage: View {
                             }
                             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                         } label: {
-                            VStack(spacing: 5) {
+                            VStack(alignment: .leading, spacing: 5) {
                                 RoundedRectangle(cornerRadius: 4)
                                     .fill(lighting.configuration.colors[zone].displayColor)
-                                    .frame(width: 40, height: 40)
+                                    .aspectRatio(1, contentMode: .fit)
                                     .animation(.easeInOut(duration: 0.3), value: lighting.configuration.colors[zone])
                                     .overlay {
                                         if lighting.selectedZone == zone {
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .stroke(Color.accentColor, lineWidth: 3)
-                                                .frame(width: 46, height: 46)
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .strokeBorder(Color.accentColor, lineWidth: 2)
                                         }
                                     }
-                                Text(localized("lightingZone", zone + 1)).font(.caption2).foregroundStyle(.secondary)
+                                Text(localized("lightingZone", zone + 1)).font(.caption2).foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.plain)
                         .scaleEffect(lighting.selectedZone == zone ? 1.05 : 1)
@@ -904,39 +978,57 @@ struct LightingPage: View {
                         .disabled(lighting.isBusy)
                     }
                 }
-                .frame(width: 304, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
             DisclosureGroup(t("deviceDiagnostics"), isExpanded: $showingDiagnostics) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(lighting.report?.scan.status ?? t("openPageScan")).font(.subheadline)
+                    Text(translated(lighting.report?.scan.status ?? t("openPageScan"))).font(.subheadline)
                     Button { Task { await lighting.exportDiagnostics() } } label: {
                         Label(t("export_diagnostics"), systemImage: "square.and.arrow.up")
                     }.buttonStyle(.bordered).controlSize(.small).disabled(!lighting.canExport)
                 }
             }
-        }.padding(.trailing, 24)
-        .frame(width: max(320, geometry.size.width - (lighting.configuration.effect.usesSelectedColors ? 308 : 48)), alignment: .topLeading)
-        if lighting.configuration.effect.usesSelectedColors {
-        VStack(alignment: .leading, spacing: 16) {
-            Group {
-                Text(lighting.selectedZone.map { "编辑区域 \($0 + 1)" } ?? t("globalLightingSettings"))
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: lighting.configuration.effect)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+            Text(label("配色预设", "Color Presets")).font(.headline)
+            zonePresets
+                .disabled(!lighting.configuration.effect.usesSelectedColors)
+            }
+            .padding(.vertical, 4)
+            Divider()
+            if lighting.configuration.effect.usesSelectedColors {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(lighting.selectedZone.map { localized("editingLightingZone", $0 + 1) } ?? t("globalLightingSettings"))
                     .font(.headline)
                 LightingColorEditor(lighting: lighting)
             }
+            .padding(.vertical, 4)
             .id(lighting.selectedZone.map(String.init) ?? "global")
             .transition(.opacity.combined(with: .move(edge: .trailing)))
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: lighting.selectedZone)
                 .disabled(lighting.isBusy)
+            }
+            Divider()
+            Button { lighting.loadSaved() } label: {
+                Label(t("savedLighting"), systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(.link)
+            .controlSize(.small)
+            .disabled(!lighting.canControl)
         }
-        .padding(.leading, 24)
+        .padding(.top, 16)
+        .padding(.leading, 16)
         .frame(width: 260, alignment: .topLeading)
         .overlay(alignment: .leading) { Divider() }
         }
-        }
-        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 24)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
         }
         .toolbar {
             ToolbarItemGroup {
@@ -963,6 +1055,109 @@ struct LightingPage: View {
             showingApplied = false
         }
     }
+
+    private func label(_ chinese: String, _ english: String) -> String {
+        AppLocalization.shared.resolvedLanguage == .chinese ? chinese : english
+    }
+
+    private func parameterLabel(_ title: String) -> some View {
+        Text(title)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 60, alignment: .leading)
+            .gridColumnAlignment(.leading)
+    }
+
+    private var zonePresets: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Menu {
+                ForEach(LightingColorPreset.allCases) { preset in
+                    Button(label(preset.chineseTitle, preset.englishTitle)) {
+                        lighting.configuration.colors = preset.colors
+                    }
+                }
+            } label: {
+                Label(
+                    LightingColorPreset.allCases.first(where: { $0.colors == lighting.configuration.colors })
+                        .map { label($0.chineseTitle, $0.englishTitle) } ?? label("自定义", "Custom"),
+                    systemImage: "paintpalette")
+            }
+            .fixedSize()
+            .disabled(lighting.isBusy)
+            HStack(spacing: 0) {
+                ForEach(0..<LightingConfiguration.zoneCount, id: \.self) { zone in
+                    Rectangle().fill(lighting.configuration.colors[zone].displayColor)
+                }
+            }
+            .frame(width: 120)
+            .frame(height: 16)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .accessibilityLabel(label("24 区配色预览", "24-zone color preview"))
+        }
+    }
+
+    @ViewBuilder private var effectParameters: some View {
+        let effect = lighting.configuration.effect
+        Group {
+            if [.rainbow, .wave, .ripple, .roulette].contains(effect) {
+                GridRow {
+                parameterLabel(label("方向", "Direction"))
+                Picker(label("方向", "Direction"), selection: $lighting.configuration.parameters.reverse) {
+                    Text(label("正向", "Forward")).tag(false)
+                    Text(label("反向", "Reverse")).tag(true)
+                }.labelsHidden().pickerStyle(.segmented)
+                Color.clear.frame(width: 0, height: 0)
+                }
+            }
+            if effect == .rainbow {
+                parameterSlider(label("光谱跨度", "Spectrum span"), value: $lighting.configuration.parameters.spectrumWidth, range: 0.25...4)
+            }
+            if effect == .breathing {
+                parameterSlider(label("最低亮度", "Minimum brightness"), value: $lighting.configuration.parameters.minimumBrightness, range: 0...1)
+                parameterSlider(label("暗部停留", "Dark hold"), value: $lighting.configuration.parameters.darkHold, range: 0...0.8)
+            }
+            if effect == .wave {
+                parameterSlider(label("波宽", "Wave width"), value: $lighting.configuration.parameters.waveWidth, range: 0.25...4)
+            }
+            if effect == .ripple {
+                parameterSlider(label("扩散起点", "Origin"), value: $lighting.configuration.parameters.origin, range: 0...1)
+                parameterSlider(label("扩散跨度", "Spread"), value: $lighting.configuration.parameters.spread, range: 0.1...1)
+            }
+            if effect == .roulette {
+                parameterSlider(label("拖尾长度", "Trail length"), value: $lighting.configuration.parameters.trail, range: 0.05...1)
+            }
+            if effect == .colorCycle {
+                Toggle(label("自定义配色", "Custom palette"), isOn: $lighting.configuration.parameters.customPalette)
+                    .gridCellColumns(3)
+                if lighting.configuration.parameters.customPalette {
+                    ForEach(lighting.configuration.parameters.palette.indices, id: \.self) { index in
+                        ColorPicker(label("颜色 \(index + 1)", "Color \(index + 1)"),
+                                    selection: Binding(get: {
+                            lighting.configuration.parameters.palette[index].displayColor
+                        }, set: { color in
+                            guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
+                            lighting.configuration.parameters.palette[index] = LightingRGB(
+                                red: UInt8((min(1, max(0, rgb.redComponent)) * 255).rounded()),
+                                green: UInt8((min(1, max(0, rgb.greenComponent)) * 255).rounded()),
+                                blue: UInt8((min(1, max(0, rgb.blueComponent)) * 255).rounded()))
+                        }), supportsOpacity: false)
+                        .gridCellColumns(3)
+                    }
+                }
+            }
+        }.disabled(lighting.isBusy)
+    }
+
+    private func parameterSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+            GridRow {
+                parameterLabel(title)
+                Slider(value: value, in: range, step: 0.05).accessibilityLabel(title)
+                    .frame(maxWidth: .infinity)
+                Text(String(format: "%.2f", value.wrappedValue)).monospacedDigit().lineLimit(1).gridColumnAlignment(.trailing)
+                    .fixedSize()
+            }
+    }
 }
 
 private struct LightingColorEditor: View {
@@ -971,7 +1166,9 @@ private struct LightingColorEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LabeledContent(lighting.selectedZone == nil ? t("allZonesColor") : t("lightingColor")) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+            GridRow {
+                Text(lighting.selectedZone == nil ? t("allZonesColor") : t("lightingColor"))
                 ColorPicker("", selection: Binding(
                     get: { lighting.editorColor.displayColor },
                     set: { color in
@@ -984,23 +1181,28 @@ private struct LightingColorEditor: View {
                     }
                 ), supportsOpacity: false)
                 .labelsHidden()
+                .fixedSize()
+                .gridColumnAlignment(.leading)
             }
-            LabeledContent("HEX") {
+            GridRow {
+                Text("HEX")
                 TextField("#RRGGBB", text: Binding(get: { hexText }, set: {
                     hexText = $0
                     if let color = LightingRGB(hex: $0) { lighting.setColor(color) }
                 }))
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 120)
+                    .frame(width: 96)
+                    .gridColumnAlignment(.leading)
                     .onSubmit {
                         if let color = LightingRGB(hex: hexText) { lighting.setColor(color) }
                     }
+            }
             }
             .onAppear { hexText = lighting.editorColor.hex }
             .onChange(of: lighting.editorColor) { _, color in hexText = color.hex }
             .onChange(of: lighting.selectedZone) { _, _ in hexText = lighting.editorColor.hex }
             if lighting.selectedZone != nil {
-                Button("应用到全部区域") {
+                Button(t("applyToAllZones")) {
                     guard let color = LightingRGB(hex: hexText) else { return }
                     lighting.selectedZone = nil
                     lighting.setColor(color)
@@ -1040,6 +1242,7 @@ private struct LightingColorEditor: View {
                 Text(translated(lighting.status)).foregroundStyle(.secondary).textSelection(.enabled)
                 if lighting.configuration.effect.usesSelectedColors {
                     Divider()
+                    zonePresets
                     HStack {
                         Text(t("zoneRGB")).font(.headline)
                         Spacer()
@@ -1104,9 +1307,10 @@ private struct LightingColorEditor: View {
                     }
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: 850, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .inspector(isPresented: Binding(
             get: {
@@ -1180,12 +1384,13 @@ private struct LightingColorEditor: View {
 */
 
 struct DriverConfigurationPage: View {
+    @StateObject private var efi = EFIMountModel()
     @ObservedObject var model: MSIControlModel
     @ObservedObject var monitor: SystemMonitor
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                EFIMountSection()
+                EFIMountSection(model: efi)
                 Divider().padding(.vertical, 8)
                 Text(t("ecDriverFirmware")).font(.headline)
                 driverRow("MSI EC Bridge", translated(monitor.ecStatus))
@@ -1195,17 +1400,15 @@ struct DriverConfigurationPage: View {
                 driverRow("OpenCore", monitor.openCoreVersion.map { "\(t("openCoreDetected")) · \($0)" } ?? t("openCoreVersionUnavailable"),
                           secondaryValue: monitor.openCoreVersion == nil)
                 Button(t("configureDriver"), systemImage: "wrench.and.screwdriver") { model.installDriver() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.accentColor)
-                    .foregroundStyle(.white)
+                    .buttonStyle(.bordered)
                     .controlSize(.regular)
                     .fixedSize()
                     .help(t("configureDriver"))
                 Text(t("driverConfigurationContext"))
                     .font(.caption).foregroundStyle(.secondary)
-                    .lineSpacing(4)
-                    .padding(.top, 8)
+                    .lineSpacing(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                ForbiddenWiFiSettings(efi: efi)
             }
             .padding(24)
             .frame(maxWidth: 900, alignment: .leading)

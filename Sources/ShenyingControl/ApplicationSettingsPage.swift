@@ -20,9 +20,9 @@ struct ApplicationSettingsPage: View {
 
     var body: some View {
         ScrollView {
-          VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(chinese ? "通用" : "General").font(.caption).foregroundStyle(.secondary)
+          VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(chinese ? "通用" : "General").font(.headline)
                 LabeledContent(t("appLanguage")) {
                 Picker(t("language"), selection: $localization.language) {
                     ForEach(AppLanguage.allCases) { language in
@@ -39,9 +39,9 @@ struct ApplicationSettingsPage: View {
                 }.frame(maxWidth: .infinity)
                 loginControls
             }
-            Divider()
-            VStack(alignment: .leading, spacing: 16) {
-                Text(chinese ? "功能" : "Features").font(.caption).foregroundStyle(.secondary)
+            Divider().padding(.vertical, 8)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(chinese ? "功能" : "Features").font(.headline)
                 LabeledContent(chinese ? "节能档使用 EC 原生节能" : "Use EC eco in Energy Saving") {
                     Toggle("EC eco", isOn: Binding(
                         get: { model.ecoPreference },
@@ -86,12 +86,13 @@ struct ApplicationSettingsPage: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ECCommonControlsView()
+                HybridPrioritySettings()
             }
           }
           .labeledContentStyle(SettingsRowStyle())
-          .frame(maxWidth: .infinity, alignment: .leading)
           .padding(24)
-          .frame(maxWidth: .infinity, alignment: .leading)
+          .frame(maxWidth: 900, alignment: .leading)
+          .frame(maxWidth: .infinity, alignment: .center)
         }
         .task { await refreshTouchpad() }
         .onAppear { loginStatus = SMAppService.mainApp.status }
@@ -166,11 +167,12 @@ struct ApplicationSettingsPage: View {
 private struct SettingsRowStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .center, spacing: 24) {
-            configuration.label.frame(minWidth: 120, alignment: .leading)
+            configuration.label
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 16)
             configuration.content
         }
-        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
     }
 }
 

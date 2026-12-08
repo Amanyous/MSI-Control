@@ -9,37 +9,37 @@ struct CPUFrequencyDetails: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Button(action: back) {
-                    Label("返回仪表盘", systemImage: "chevron.left")
+                    Label(bilingual("返回仪表盘", "Back to Dashboard"), systemImage: "chevron.left")
                 }
                 .keyboardShortcut(.cancelAction)
-                Text("CPU 频率").font(.headline)
+                Text(bilingual("CPU 频率", "CPU Frequency")).font(.headline)
                 Spacer()
                 Text("APERF / MPERF").font(.caption).foregroundStyle(.secondary)
             }
             HStack {
-                Text("\(monitor.coreFrequencyRows.count) 个逻辑核心")
+                Text(bilingual("\(monitor.coreFrequencyRows.count) 个逻辑核心", "\(monitor.coreFrequencyRows.count) logical processors"))
                 Spacer()
-                Text("\(monitor.coreFrequencyRows.filter { $0.frequency != nil }.count) 个频率有效")
+                Text(bilingual("\(monitor.coreFrequencyRows.filter { $0.frequency != nil }.count) 个频率有效", "\(monitor.coreFrequencyRows.filter { $0.frequency != nil }.count) available"))
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
             if let issue = monitor.coreDetailsIssue {
-                Text(issue).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(translated(issue)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             Table(monitor.coreFrequencyRows) {
-                TableColumn("逻辑核心") { row in Text("\(row.id)").monospacedDigit() }
+                TableColumn(bilingual("逻辑核心", "Logical Processor")) { row in Text("\(row.id)").monospacedDigit() }
                 TableColumn("APIC") { row in
                     Text(row.apic.map { String($0) } ?? "—").monospacedDigit()
                 }
-                TableColumn("类型") { row in Text(row.kind) }
-                TableColumn("运行频率") { row in
+                TableColumn(bilingual("类型", "Type")) { row in Text(translated(row.kind)) }
+                TableColumn(bilingual("运行频率", "Active Frequency")) { row in
                     Text(row.frequency.map { frequency in
-                        frequency.activeGHz.map { String(format: "%.2f GHz", $0) } ?? "空闲"
-                    } ?? "等待采样").monospacedDigit()
+                        frequency.activeGHz.map { String(format: "%.2f GHz", $0) } ?? bilingual("空闲", "Idle")
+                    } ?? bilingual("等待采样", "Waiting for sample")).monospacedDigit()
                 }
-                TableColumn("有效频率") { row in
+                TableColumn(bilingual("有效频率", "Effective Frequency")) { row in
                     Text(row.frequency.map { String(format: "%.2f GHz", $0.effectiveGHz) }
-                         ?? "等待采样").monospacedDigit()
+                         ?? bilingual("等待采样", "Waiting for sample")).monospacedDigit()
                 }
             }
         }

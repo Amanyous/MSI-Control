@@ -11,8 +11,15 @@ final class KeyboardLightingModel: ObservableObject {
             guard configuration != oldValue, configuration.isValid else { return }
             configurationRevision += 1
             if configuration.effect != .off { lastEnabledEffect = configuration.effect }
+            let resumePlayback = isAnimating && !isBusy && configuration.effect != oldValue.effect
+            if resumePlayback {
+                let settings = configuration
+                start(settings.effect == .off || settings.brightness == 0 ? .turnOff :
+                    .frame(colors: settings.frame(at: 0)), settings: settings)
+            } else {
             stopAnimation(message: nil)
             status = "参数已修改，点击应用后发送到键盘"
+            }
             if let data = try? JSONEncoder().encode(configuration) { defaults.set(data, forKey: Self.settingsKey) }
         }
     }
@@ -45,7 +52,7 @@ final class KeyboardLightingModel: ObservableObject {
             await Task.detached(priority: .userInitiated) { KeyboardHIDService.scan() }.value
         },
         sendAction: @escaping @Sendable (LightingAction, UInt64) async -> LightingReport = { action, deviceID in
-            await Task.detached(priority: .userInitiated) { KeyboardHIDService.perform(action, expectedDeviceID: deviceID) }.value
+            await LightingAgentClient.shared.send(action, deviceID: deviceID)
         }
     ) {
         self.defaults = defaults
@@ -141,6 +148,13 @@ final class KeyboardLightingModel: ObservableObject {
     func stopAnimation(message: String? = "动画已暂停，键盘保留最后发送的颜色") {
         guard isAnimating else { return }
         operationTask?.cancel()
+        let pending = operationTask
+        let id = operationID
+        Task {
+            await pending?.value
+            guard operationID == id else { return }
+            await LightingAgentClient.shared.release()
+        }
         isAnimating = false
         if let latestFrameReport { lastOperation = latestFrameReport }
         if let message { status = message }
@@ -176,12 +190,13 @@ final class KeyboardLightingModel: ObservableObject {
         isBusy = true
         latestFrameReport = nil
         status = "正在发送灯光设置…"
-        operationTask = Task { [weak self] in
+        let send = sendAction
+        operationTask = Task.detached(priority: .userInitiated) { [weak self] in
             // Cancelling a task cannot interrupt IOHIDDeviceSetReport. Waiting
             // here keeps replacement settings / off behind that full transaction.
             await pendingOperation?.value
             guard let self else { return }
-            guard !Task.isCancelled, self.operationID == id else { return }
+            guard !Task.isCancelled, await self.operationID == id else { return }
             // Keep user-requested HID animation active when the window is hidden,
             // without preventing idle system sleep.
             let activity = animated ? ProcessInfo.processInfo.beginActivity(
@@ -190,36 +205,40 @@ final class KeyboardLightingModel: ObservableObject {
             ) : nil
             defer {
                 if let activity { ProcessInfo.processInfo.endActivity(activity) }
-                if self.operationID == id {
-                    if self.isBusy { self.isBusy = false }
-                    if self.isAnimating { self.isAnimating = false }
-                    self.operationTask = nil
+                Task { @MainActor in
+                    if self.operationID == id {
+                        self.isBusy = false
+                        self.isAnimating = false
+                        self.operationTask = nil
+                    }
                 }
             }
             let started = ProcessInfo.processInfo.systemUptime
             let clock = ContinuousClock()
             var previousFrame: [LightingRGB]?
             var hasPublishedStart = false
-            while !Task.isCancelled, self.operationID == id {
+            while !Task.isCancelled {
                 let frameStarted = clock.now
                 let colors = settings?.frame(at: ProcessInfo.processInfo.systemUptime - started)
                 if previousFrame == nil || previousFrame != colors {
                     let action = animated ? LightingAction.frame(colors: colors ?? [], previous: previousFrame) : initialAction
-                    let result = await self.sendAction(action, device.id)
-                    guard self.operationID == id else { return }
-                    self.latestFrameReport = result
+                    let result = await send(action, device.id)
                     guard result.result?.allReportsSent == true else {
-                        self.report = result
-                        self.lastOperation = result
-                        self.status = result.result?.message ?? result.scan.status
+                        await MainActor.run {
+                            guard self.operationID == id else { return }
+                            self.report = result
+                            self.lastOperation = result
+                            self.status = result.result?.message ?? result.scan.status
+                        }
                         return
                     }
                     previousFrame = colors
                     guard !Task.isCancelled else {
-                        self.lastOperation = result
                         return
                     }
                     if !hasPublishedStart {
+                        await MainActor.run {
+                        guard self.operationID == id else { return }
                         if notifyBrightness, let settings {
                             ShortcutOSD.shared.show(symbol: settings.brightness == 0 ? "light.min" : "light.max", title: t("osdKeyboardBrightness"),
                                                     detail: "\(settings.brightness)/4",
@@ -236,6 +255,7 @@ final class KeyboardLightingModel: ObservableObject {
                         let name = settings.map { $0.brightness == 0 ? "关闭" : $0.effect.title } ?? initialAction.title
                         self.lastSentDescription = "\(name) · \(result.createdAt.formatted(date: .omitted, time: .standard))"
                         self.status = animated ? "\(name)运行中 · 应用需保持运行" : (result.result?.message ?? result.scan.status)
+                        }
                         hasPublishedStart = true
                     }
                 }
@@ -256,6 +276,7 @@ final class KeyboardLightingModel: ObservableObject {
         isBusy = true
         await pendingOperation?.value
         isBusy = false
+        if let latest = await LightingAgentClient.shared.latestReport() { lastOperation = latest }
         if let latestFrameReport { lastOperation = latestFrameReport }
         guard let report = lastOperation ?? report else { return }
         let panel = NSSavePanel()

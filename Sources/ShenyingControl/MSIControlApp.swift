@@ -284,6 +284,10 @@ final class MSIControlModel: ObservableObject {
     }
 
     init() {
+        Task { @MainActor in
+            do { try await Task.detached { try HybridPreferences.restore() }.value }
+            catch { NSLog("IntelHybridCores configuration restore: %@", error.localizedDescription) }
+        }
         powerStateObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -530,6 +534,21 @@ final class MSIControlModel: ObservableObject {
     }
     func applyPerformance(_ mode: PerformanceMode) {
         performPowerChange(mode)
+    }
+    func cyclePerformance() {
+        guard !performanceBusy, !ControlAppDelegate.terminating else { return }
+        guard PerformanceAdministrator.serviceEnabled else {
+            OSDManager.shared.show(icon: "lock.fill", text: t("authorizePowerControl"))
+            return
+        }
+        guard powerControlAvailable else {
+            OSDManager.shared.show(icon: "exclamationmark.triangle", text: translated(performanceStatus))
+            return
+        }
+        let externalPower = BatteryStatus.readSystem().externalPower
+        let modes = PerformanceMode.allCases.filter { externalPower || $0 != .extreme }
+        guard let next = HotkeyRouting.nextPerformanceMode(after: performanceMode, in: modes) else { return }
+        applyPerformance(next)
     }
     func updateEcoPreference(_ enabled: Bool) {
         guard !performanceBusy else { return }
@@ -1050,6 +1069,7 @@ struct RootView: View {
         .environment(\.locale, localization.locale)
         .task {
             hotkeys.lighting = model.lighting
+            hotkeys.controlModel = model
             await model.lighting.restoreAtStartup()
         }
         .task {

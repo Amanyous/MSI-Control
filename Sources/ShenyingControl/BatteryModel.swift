@@ -94,8 +94,10 @@ final class BatteryModel: ObservableObject {
                         fullChargeCapacity: ecReading.fullChargeCapacity,
                         designCapacity: ecReading.designCapacity
                     ),
-                    powerWatts: system.powerWatts,
-                    source: "EC \(ecReading.remainingCapacity)/\(ecReading.fullChargeCapacity) mAh"
+                    powerWatts: Double(ecReading.voltageMillivolts) * Double(ecReading.currentMilliamps) / 1_000_000,
+                    remainingCapacity: ecReading.remainingCapacity,
+                    fullChargeCapacity: ecReading.fullChargeCapacity,
+                    source: "EC"
                 )
                 return
             }

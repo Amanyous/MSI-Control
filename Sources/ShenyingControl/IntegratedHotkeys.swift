@@ -20,6 +20,7 @@ final class IntegratedHotkeys: NSObject, ObservableObject, @preconcurrency CBCen
     private var switching = false
     private var switchingTouchpad = false
     weak var lighting: KeyboardLightingModel?
+    weak var controlModel: MSIControlModel?
     private let bluetooth = dlopen("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth", RTLD_LAZY)
     private typealias Getter = @convention(c) () -> Int32
     private typealias Setter = @convention(c) (Int32) -> Void
@@ -83,6 +84,15 @@ final class IntegratedHotkeys: NSObject, ObservableObject, @preconcurrency CBCen
                         }
                     } else if type == .keyDown,
                               event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                        if HotkeyRouting.isPerformanceKey(
+                            event.getIntegerValueField(.keyboardEventKeycode),
+                            fnPressed: event.flags.contains(.maskSecondaryFn),
+                            otherModifiers: !event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty,
+                            repeating: false, elapsed: Date().timeIntervalSince(owner.lastPress)) {
+                            owner.lastPress = Date()
+                            DispatchQueue.main.async { owner.controlModel?.cyclePerformance() }
+                            return
+                        }
                         if HotkeyRouting.isBacklightKey(event.getIntegerValueField(.keyboardEventKeycode),
                                                        fnPressed: event.flags.contains(.maskSecondaryFn)),
                            !owner.standaloneRunning {

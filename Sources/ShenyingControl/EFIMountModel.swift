@@ -52,7 +52,9 @@ final class EFIMountModel: ObservableObject {
             mountPoint = partition.mountPoint
             message = mount ? "EFI 已挂载" : "EFI 已卸载"
             if mount { open() }
-        case .failure(let error): message = error.localizedDescription
+        case .failure(let error):
+            if mount { mountPoint = nil }
+            message = error.localizedDescription
         }
         feedbackID = UUID()
     }
@@ -64,29 +66,29 @@ final class EFIMountModel: ObservableObject {
 }
 
 struct EFIMountSection: View {
-    @StateObject private var model = EFIMountModel()
+    @ObservedObject var model: EFIMountModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showToast = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("系统引导配置").font(.headline)
+            Text(bilingual("系统引导配置", "System Boot Configuration")).font(.headline)
             HStack(spacing: 12) {
                 if model.mountPoint != nil {
-                    Button("在 Finder 中显示", systemImage: "folder") { model.open() }
+                    Button(bilingual("在 Finder 中显示", "Show in Finder"), systemImage: "folder") { model.open() }
                         .buttonStyle(.bordered)
-                    Button("卸载 EFI", systemImage: "eject") {
+                    Button(bilingual("卸载 EFI", "Unmount EFI"), systemImage: "eject") {
                         Task { await model.changeMount(mount: false) }
                     }.buttonStyle(.bordered)
                 } else {
-                    Button("挂载 EFI 分区", systemImage: "externaldrive.badge.plus") {
+                    Button(bilingual("挂载 EFI 分区", "Mount EFI Partition"), systemImage: "externaldrive.badge.plus") {
                         Task { await model.changeMount(mount: true) }
                     }.buttonStyle(.borderedProminent)
                 }
                 if model.isBusy { ProgressView().controlSize(.small) }
             }
             .disabled(model.isBusy)
-            Text("首次批准 MSI Control 后台助手后，挂载与卸载无需重复输入密码。")
+            Text(bilingual("首次批准 MSI Control 后台助手后，挂载与卸载无需重复输入密码。", "Approve the MSI Control background helper once to mount and unmount without repeated password prompts."))
                 .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,7 +101,7 @@ struct EFIMountSection: View {
         }
         .overlay(alignment: .top) {
             if showToast {
-                Text(model.message)
+                Text(translated(model.message))
                     .font(.subheadline).padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
                     .transition(.move(edge: .top).combined(with: .opacity))
