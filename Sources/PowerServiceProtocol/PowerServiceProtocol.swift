@@ -22,6 +22,7 @@ public enum PowerServiceIdentity {
 public enum HardwareServiceRequest: Codable, Sendable {
     case fan(FanServiceRequest)
     case efi(EFIServiceRequest)
+    case hybridPL1(String)
 }
 
 public enum FanServiceRequest: Codable, Sendable {
