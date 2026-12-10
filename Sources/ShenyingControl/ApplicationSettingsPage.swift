@@ -86,8 +86,9 @@ struct ApplicationSettingsPage: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ECCommonControlsView()
-                HybridPrioritySettings()
             }
+            Divider().padding(.vertical, 8)
+            SoftwareUpdateSettings()
           }
           .labeledContentStyle(SettingsRowStyle())
           .padding(24)

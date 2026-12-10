@@ -69,11 +69,13 @@ struct EFIMountSection: View {
     @ObservedObject var model: EFIMountModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showToast = false
+    @State private var expanded = true
 
     var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
         VStack(alignment: .leading, spacing: 12) {
-            Text(bilingual("系统引导配置", "System Boot Configuration")).font(.headline)
             HStack(spacing: 12) {
+                if model.isBusy { ProgressView().controlSize(.small) }
                 if model.mountPoint != nil {
                     Button(bilingual("在 Finder 中显示", "Show in Finder"), systemImage: "folder") { model.open() }
                         .buttonStyle(.bordered)
@@ -85,13 +87,19 @@ struct EFIMountSection: View {
                         Task { await model.changeMount(mount: true) }
                     }.buttonStyle(.borderedProminent)
                 }
-                if model.isBusy { ProgressView().controlSize(.small) }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, 16)
             .disabled(model.isBusy)
-            Text(bilingual("首次批准 MSI Control 后台助手后，挂载与卸载无需重复输入密码。", "Approve the MSI Control background helper once to mount and unmount without repeated password prompts."))
-                .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text(bilingual("系统引导配置", "System Boot Configuration")).font(.headline)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .disclosureGroupStyle(FullWidthDisclosureStyle(info: DriverParameterInfo(
+            title: bilingual("系统引导配置", "System Boot Configuration"),
+            detail: bilingual("首次批准 MSI Control 后台助手后，挂载与卸载无需重复输入密码。", "Approve the MSI Control background helper once to mount and unmount without repeated password prompts."))))
         .task { await model.refresh() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
             Task { await model.refresh() }

@@ -44,6 +44,20 @@ driver_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$dr
 }
 ditto "$driver" "$target_app/Contents/Resources/MSIECBridge.kext"
 ditto "$driver" "$target_app/Contents/Resources/MSIControl_MSIControl.bundle/Resources/MSIECBridge.kext"
+for name in ForbiddenItlwm AirportItlwm AirportMtkWlan AirportMtkBtFw AirportMtkBtPatcher IntelBluetoothFirmware IntelBTPatcher BlueToolFixup WTLWireless; do
+    for resource_dir in "$target_app/Contents/Resources" "$target_app/Contents/Resources/MSIControl_MSIControl.bundle/Resources"; do
+        old_driver="$resource_dir/$name.kext"
+        [[ ! -e "$old_driver" ]] || /bin/rm -r -- "$old_driver"
+    done
+done
+for name in IntelHybridCores HybridPM; do
+    bundled="$source_root/Sources/ShenyingControl/Resources/$name.kext"
+    [[ -f "$bundled/Contents/Info.plist" && -x "$bundled/Contents/MacOS/$name" ]] || {
+        print -u2 "Missing bundled driver: $name.kext"
+        exit 1
+    }
+    ditto "$bundled" "$target_app/Contents/Resources/$name.kext"
+done
 zsh "$source_root/Tools/CompileLocalizations.command" "$target_app/Contents/Resources"
 plist="$target_app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName MSI Control' \

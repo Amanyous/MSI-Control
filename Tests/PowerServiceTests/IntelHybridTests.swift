@@ -2,6 +2,27 @@ import XCTest
 @testable import PowerServiceProtocol
 
 final class IntelHybridTests: XCTestCase {
+    func testHybridPMRejectsUnsafeValues() throws {
+        var c = HybridPMConfiguration()
+        XCTAssertNoThrow(try c.validate())
+        c.epp = 256
+        XCTAssertThrowsError(try c.validate())
+        c.epp = -1
+        c.hwp = 2
+        XCTAssertThrowsError(try c.validate())
+        c.hwp = 1
+        c.bluetoothIdle = 10001
+        XCTAssertThrowsError(try c.validate())
+        c.bluetoothIdle = 0
+        c.cameraIdle = 60001
+        XCTAssertThrowsError(try c.validate())
+        c.cameraIdle = 0
+        XCTAssertNoThrow(try c.validate())
+        let request = HardwareServiceRequest.hybridPM(c)
+        let decoded = try JSONDecoder().decode(HardwareServiceRequest.self, from: JSONEncoder().encode(request))
+        guard case .hybridPM(let actual) = decoded else { return XCTFail("Wrong request") }
+        XCTAssertEqual(actual, c)
+    }
     func testPL1RejectsPartialAndMalformedValues() {
         for value in ["off", "10", "250", "0,msr", "55,157", "msr,0"] {
             XCTAssertTrue(HybridSysctl.validPL1(value), value)

@@ -1,3 +1,4 @@
+import AppKit
 import Charts
 import ECControl
 import KeyboardLighting
@@ -112,9 +113,11 @@ struct DashboardPage: View {
                 SensorMetric(title: t("cpuTemperature"), reading: monitor.sensors.temperature, displayValue: displayValues[0], isBootSweeping: isBootSweeping, unit: "°C", maximum: maxima[0], temperatureWarning: true)
                 Button { showingCPUDetails = true } label: {
                     SensorMetric(title: t("cpuFrequency"), reading: monitor.displayedFrequency, displayValue: displayValues[1], isBootSweeping: isBootSweeping, unit: "GHz", maximum: maxima[1])
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
+                .modifier(PointingHandOnHover())
                 .help(bilingual("CPU 频率详情", "CPU frequency details"))
                 SensorMetric(title: t("cpuPower"), reading: monitor.sensors.power, displayValue: displayValues[4], isBootSweeping: isBootSweeping, unit: "W", maximum: maxima[4])
                 SensorMetric(
@@ -1383,54 +1386,456 @@ private struct LightingColorEditor: View {
 
 */
 
+private struct PointingHandOnHover: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var cursorPushed = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                if inside && isEnabled {
+                    guard !cursorPushed else { return }
+                    NSCursor.pointingHand.push()
+                    cursorPushed = true
+                } else {
+                    resetCursor()
+                }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled { resetCursor() }
+            }
+            .onDisappear { resetCursor() }
+    }
+
+    private func resetCursor() {
+        guard cursorPushed else { return }
+        NSCursor.pop()
+        cursorPushed = false
+    }
+}
+
+struct FullWidthDisclosureStyle: DisclosureGroupStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var info: DriverParameterInfo? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+            Button {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8, blendDuration: 0.2)) {
+                    configuration.isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
+                    configuration.label
+                }
+                .frame(maxWidth: info == nil ? .infinity : nil, minHeight: 32, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .modifier(PointingHandOnHover())
+            .accessibilityValue(Text(configuration.isExpanded
+                ? bilingual("已展开", "Expanded") : bilingual("已折叠", "Collapsed")))
+                if let info { info }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 0) {
+                if configuration.isExpanded {
+                    configuration.content
+                        .padding(.top, 12)
+                        .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
+                }
+            }
+                .clipped()
+                .allowsHitTesting(configuration.isExpanded)
+                .accessibilityHidden(!configuration.isExpanded)
+                .disabled(!configuration.isExpanded)
+        }
+    }
+}
+
+struct DriverParameterInfo: View {
+    let title: String
+    var lead: String = ""
+    let detail: String
+    @State private var presented = false
+
+    var body: some View {
+        Button {
+            presented.toggle()
+        } label: {
+            Image(systemName: "info.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 20, minHeight: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .modifier(PointingHandOnHover())
+        .accessibilityLabel(Text(bilingual("\(title)说明", "About \(title)")))
+        .popover(isPresented: $presented, attachmentAnchor: .point(.top), arrowEdge: .top) {
+            (lead.isEmpty ? Text(detail) : Text("\(Text(lead).bold()) \(Text(detail))"))
+                .font(.body)
+                .lineSpacing(4)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(16)
+                .frame(width: 250, alignment: .leading)
+                .presentationBackground(.regularMaterial)
+        }
+    }
+}
+
+struct DriverInstallHeading: View {
+    let title: String
+    let installed: Bool?
+    @Environment(\.loadedHardwareDrivers) private var loadedDrivers
+    var driver: OpenCoreDriverInstaller.Driver = .ec
+    let install: () -> Void
+    var installEnabled = true
+    var rowLabel: String? = nil
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                installationStatus
+                Button(driver == .wifi ? bilingual("驱动替换…", "Replace Driver…")
+                       : installed == true || loadedDrivers.contains(driver) ? bilingual("重新安装…", "Reinstall…") : bilingual("安装 Kext…", "Install Kext…"),
+                       systemImage: driver == .wifi ? "arrow.left.arrow.right" : "arrow.down.to.line", action: install)
+                .buttonStyle(.bordered)
+                .disabled(!installEnabled)
+                .fixedSize()
+                .accessibilityLabel(Text(driver == .wifi ? bilingual("替换无线网卡驱动", "Replace wireless driver") : bilingual("安装 \(title)", "Install \(title)")))
+            }
+        } label: {
+            if let rowLabel {
+                Text(rowLabel)
+            } else {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+
+    private var installationStatus: some View {
+        Text(loadedDrivers.contains(driver) ? bilingual("已加载", "Loaded")
+             : installed == true ? bilingual("已安装", "Installed")
+             : installed == false ? bilingual("未安装", "Not Installed")
+             : bilingual("待检测", "Not Checked"))
+            .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var loadedHardwareDrivers: Set<OpenCoreDriverInstaller.Driver> = []
+}
+
 struct DriverConfigurationPage: View {
+    private static let showsHybridDrivers: Bool = {
+        func cpuIdentifier(_ key: String) -> String? {
+            var size = 0
+            guard sysctlbyname(key, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+            var bytes = [UInt8](repeating: 0, count: size)
+            guard sysctlbyname(key, &bytes, &size, nil, 0) == 0 else { return nil }
+            return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        guard cpuIdentifier("machdep.cpu.vendor") == "GenuineIntel",
+              let brand = cpuIdentifier("machdep.cpu.brand_string") else { return false }
+        return brand.range(
+            of: #"\b(?:i[3579]-(?:1[2-9]|[2-9][0-9])[0-9]{3}[A-Z]*|Core(?:\(TM\))?\s+(?:Ultra\s+)?[3579]\s+[1-9][0-9]{2}[A-Z]*)\b"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
+    }()
     @StateObject private var efi = EFIMountModel()
+    @State private var checkedLocation: URL?
+    @State private var installedDrivers: Set<OpenCoreDriverInstaller.Driver>?
+    @State private var loadedDrivers: Set<OpenCoreDriverInstaller.Driver> = []
+    @State private var loadRefresh = 0
+    @State private var ecExpanded = false
+    @State private var driverInstallExpanded = false
+    @State private var wifiExpanded = false
+    @State private var wifiAdapter: OpenCoreDriverInstaller.WiFiAdapter?
+    @State private var compatibleWiFiDrivers: [String] = []
+    @State private var wifiDriverName = "ForbiddenItlwm.kext"
+    @State private var wifiConfigURL: URL?
+    @State private var wifiConfigRevision = 0
+    @State private var wifiBusy = false
+    @State private var wifiProgress: Double?
+    @State private var wifiStatus = ""
+    @State private var wifiSpeed = ""
+    @State private var wifiUpdate: (tag: String, asset: WiFiDriverDownload.Release.Asset)?
+    @State private var wifiTransfer: UUID?
     @ObservedObject var model: MSIControlModel
     @ObservedObject var monitor: SystemMonitor
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 EFIMountSection(model: efi)
-                Divider().padding(.vertical, 8)
-                Text(t("ecDriverFirmware")).font(.headline)
+                Divider()
+                DisclosureGroup(isExpanded: $driverInstallExpanded) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        DriverInstallHeading(title: "MSI EC Bridge", installed: installedDrivers?.contains(.ec),
+                                             install: { install(.ec) }, rowLabel: "MSI EC Bridge")
+                        if Self.showsHybridDrivers {
+                            Divider()
+                            DriverInstallHeading(title: "IntelHybridCores", installed: installedDrivers?.contains(.cores),
+                                                 driver: .cores, install: { install(.cores) }, rowLabel: "IntelHybridCores")
+                            Divider()
+                            DriverInstallHeading(title: "HybridPM · XE-PM", installed: installedDrivers?.contains(.power),
+                                                 driver: .power, install: { install(.power) }, rowLabel: "HybridPM · XE-PM")
+                        }
+                    }
+                } label: {
+                    Text(bilingual("驱动安装", "Driver Installation")).font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Divider()
+                DisclosureGroup(isExpanded: $ecExpanded) {
+                VStack(alignment: .leading, spacing: 12) {
                 driverRow("MSI EC Bridge", translated(monitor.ecStatus))
                 Divider()
                 driverRow(t("ecIdentity"), translated(monitor.ecIdentity))
                 Divider()
                 driverRow("OpenCore", monitor.openCoreVersion.map { "\(t("openCoreDetected")) · \($0)" } ?? t("openCoreVersionUnavailable"),
                           secondaryValue: monitor.openCoreVersion == nil)
-                Button(t("configureDriver"), systemImage: "wrench.and.screwdriver") { model.installDriver() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .fixedSize()
-                    .help(t("configureDriver"))
-                Text(t("driverConfigurationContext"))
+                Text(bilingual("自动备份并更新 config.plist，完成后需重启。", "config.plist is backed up and updated automatically. Restart afterward."))
                     .font(.caption).foregroundStyle(.secondary)
-                    .lineSpacing(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                ForbiddenWiFiSettings(efi: efi)
+                }
+                } label: {
+                    Text(t("ecDriverFirmware")).font(.headline)
+                }
+                if Self.showsHybridDrivers {
+                    Divider()
+                    HybridPrioritySettings(onApply: model.reportSettingsApplied, refreshRevision: loadRefresh)
+                    Divider()
+                    HybridPMSettings(onApply: model.reportSettingsApplied, refreshRevision: loadRefresh)
+                }
+                Divider()
+                DisclosureGroup(isExpanded: $wifiExpanded) {
+                ForbiddenWiFiSettings(efi: efi, installed: installedDrivers?.contains(.wifi),
+                                      adapter: wifiAdapter, compatibleDrivers: compatibleWiFiDrivers, driverName: $wifiDriverName,
+                                      target: wifiConfigURL, revision: wifiConfigRevision, onInstall: { install(.wifi) }) {
+                driverRow(bilingual("当前驱动版本（EFI）", "Current Driver Version (EFI)"), currentWiFiVersion)
+                LabeledContent(bilingual("驱动更新", "Driver Updates")) {
+                    Button(bilingual("检查驱动更新", "Check Driver Updates"), systemImage: "arrow.clockwise") {
+                        manageWiFi(download: false)
+                    }
+                    .disabled(wifiBusy || !compatibleWiFiDrivers.contains(wifiDriverName))
+                }
+                if let update = wifiUpdate {
+                    LabeledContent(bilingual("可下载版本", "Available Version")) {
+                        HStack {
+                            Text(update.tag)
+                            Button(bilingual("下载", "Download"), systemImage: "arrow.down.circle") {
+                                manageWiFi(download: true)
+                            }
+                            .disabled(wifiBusy)
+                        }
+                    }
+                }
+                if let wifiProgress {
+                    ProgressView(value: wifiProgress)
+                } else if wifiBusy {
+                    ProgressView().controlSize(.small)
+                }
+                if !wifiStatus.isEmpty {
+                    Text([wifiStatus, wifiSpeed].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                }
+                .disabled(wifiBusy)
+                } label: {
+                    Text(bilingual("无线网卡", "Wireless Network")).font(.headline)
+                }
             }
-            .padding(24)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(minWidth: 0, maxWidth: 700)
             .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 40)
+            .labeledContentStyle(DriverControlRowStyle())
+            .environment(\.loadedHardwareDrivers, loadedDrivers)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: loadRefresh) {
+            let result = await Task.detached(priority: .utility) { OpenCoreDriverInstaller.loadedDrivers() }.value
+            if !Task.isCancelled { loadedDrivers = result ?? [] }
+            let adapter = await Task.detached(priority: .utility) { OpenCoreDriverInstaller.detectWiFiAdapter() }.value
+            guard !Task.isCancelled else { return }
+            wifiAdapter = adapter
+            compatibleWiFiDrivers = adapter.map { OpenCoreDriverInstaller.compatibleWiFiDrivers(for: $0) } ?? []
+            if !compatibleWiFiDrivers.contains(wifiDriverName) {
+                selectWiFiDriver()
+            }
+        }
+        .onChange(of: efi.mountPoint, initial: true) { _, path in
+            checkDrivers(at: path.map { URL(fileURLWithPath: $0) })
+        }
+        .onChange(of: wifiDriverName) {
+            wifiUpdate = nil
+            if !wifiBusy { wifiStatus = "" }
         }
         .toolbar {
             ToolbarItemGroup {
-                Button { monitor.refresh() } label: { Label(t("refreshDriverStatus"), systemImage: "arrow.clockwise") }
+                Button {
+                    Task {
+                        let previousMount = efi.mountPoint
+                        await efi.refresh()
+                        // A changed mount point is handled by onChange.
+                        if efi.mountPoint == previousMount {
+                            checkDrivers(at: efi.mountPoint.map { URL(fileURLWithPath: $0) })
+                        }
+                        monitor.refresh()
+                        loadRefresh += 1
+                    }
+                } label: { Label(t("refreshDriverStatus"), systemImage: "arrow.clockwise") }
                     .labelStyle(.titleAndIcon).help(t("refreshDriverStatus"))
+                    .disabled(efi.isBusy || wifiBusy)
             }
         }
-        .alert(t("ec_driver_configuration"), isPresented: $model.showingInstallResult) {
+        .alert(bilingual("Kext 安装", "Kext Installation"), isPresented: $model.showingInstallResult) {
             Button(t("ok"), role: .cancel) {}
         } message: { Text(translated(model.installMessage)) }
     }
 
+    private func install(_ driver: OpenCoreDriverInstaller.Driver) {
+        if driver == .wifi { manageWiFi(download: true); return }
+        model.installDriver(driver) { checkDrivers(at: $0) }
+    }
+
+    private func manageWiFi(download: Bool) {
+        guard !wifiBusy else { return }
+        let name = wifiDriverName
+        let target = wifiConfigURL
+        let sources = WiFiDriverDownload.sources(for: name)
+        guard let primary = sources.first else { return }
+        let cached = download ? wifiUpdate : nil
+        let revision = wifiConfigRevision
+        if !download { wifiUpdate = nil }
+        wifiBusy = true
+        wifiStatus = bilingual("正在查询 GitHub…", "Checking GitHub…")
+        Task { @MainActor in
+            defer {
+                wifiBusy = false
+                wifiProgress = nil
+                wifiSpeed = ""
+                wifiTransfer = nil
+            }
+            do {
+                let latest: String
+                let asset: WiFiDriverDownload.Release.Asset
+                if let cached {
+                    (latest, asset) = (cached.tag, cached.asset)
+                } else {
+                    let result = try await WiFiDriverDownload.latest(primary)
+                    (latest, asset) = (result.0.tag_name, result.1)
+                }
+                guard revision == wifiConfigRevision, name == wifiDriverName else { return }
+                if !download {
+                    let installed = target.flatMap { OpenCoreDriverInstaller.wifiVersion(at: $0, name: name) }
+                    let comparison = installed.map { WiFiDriverDownload.compareVersions(latest, $0) }
+                    if comparison == nil || comparison == .orderedDescending {
+                        wifiUpdate = (latest, asset)
+                        wifiStatus = ""
+                    } else if comparison == .orderedSame {
+                        wifiStatus = bilingual("已是最新版本", "Up to date")
+                    } else {
+                        wifiStatus = bilingual("EFI 中的版本更新", "EFI has a newer version")
+                    }
+                    return
+                }
+                let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+                defer { try? FileManager.default.removeItem(at: root) }
+                var bundles: [String: URL] = [:]
+                for (index, source) in sources.enumerated() {
+                    wifiStatus = bilingual("正在查询下载资源…", "Checking download assets…")
+                    let item = index == 0 ? asset : try await WiFiDriverDownload.latest(source).1
+                    let transfer = UUID()
+                    wifiTransfer = transfer
+                    wifiStatus = bilingual("正在连接…", "Connecting…") + " " + item.name
+                    let directory = root.appendingPathComponent(String(index))
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                    let count = Double(sources.count)
+                    try await WiFiDriverDownload.download(item, into: directory, processing: {
+                        wifiTransfer = nil
+                        wifiProgress = nil
+                        wifiSpeed = ""
+                        wifiStatus = bilingual("正在校验并解压…", "Verifying and extracting…")
+                    }) { fraction, bytesPerSecond in
+                        Task { @MainActor in
+                            guard wifiTransfer == transfer else { return }
+                            wifiStatus = item.name
+                            wifiProgress = max(wifiProgress ?? 0, (Double(index) + fraction) / count)
+                            wifiSpeed = ByteCountFormatter.string(fromByteCount: Int64(bytesPerSecond), countStyle: .file) + "/s"
+                        }
+                    }
+                    let contents = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey])
+                    while let bundle = contents?.nextObject() as? URL {
+                        guard bundle.pathExtension == "kext",
+                              bundle.resolvingSymlinksInPath().path.hasPrefix(directory.resolvingSymlinksInPath().path + "/"),
+                              FileManager.default.fileExists(atPath: bundle.appendingPathComponent("Contents/Info.plist").path)
+                        else { continue }
+                        contents?.skipDescendants()
+                        if bundles[bundle.lastPathComponent] == nil { bundles[bundle.lastPathComponent] = bundle }
+                    }
+                }
+                guard revision == wifiConfigRevision, name == wifiDriverName else { return }
+                let archiveNames = WiFiDriverDownload.archiveBundleNames(for: name)
+                guard let original = archiveNames.compactMap({ bundles[$0] }).first else {
+                    wifiStatus = bilingual("下载包中找不到驱动，EFI 未修改：", "Driver missing from the archive. EFI was not changed: ") + archiveNames.joined(separator: ", ")
+                    return
+                }
+                if original.lastPathComponent != name {
+                    let renamed = root.appendingPathComponent(name)
+                    try FileManager.default.moveItem(at: original, to: renamed)
+                    bundles[name] = renamed
+                }
+                wifiSpeed = ""
+                wifiStatus = bilingual("下载完成", "Download complete")
+                model.installDriver(.wifi, wifiDriverName: name, downloads: bundles) { checkDrivers(at: $0) }
+            } catch {
+                wifiStatus = bilingual("驱动操作失败：", "Driver operation failed: ") + error.localizedDescription
+            }
+        }
+    }
+
+    private func checkDrivers(at location: URL?) {
+        wifiUpdate = nil
+        wifiStatus = ""
+        checkedLocation = location
+        installedDrivers = location.flatMap { OpenCoreDriverInstaller.installedDrivers(at: $0) }
+        wifiConfigURL = location.flatMap { OpenCoreDriverInstaller.wifiConfiguration(at: $0)?.url }
+        wifiConfigRevision += 1
+        selectWiFiDriver()
+    }
+
+    private var currentWiFiVersion: String {
+        guard let location = checkedLocation,
+              let configuration = OpenCoreDriverInstaller.wifiConfiguration(at: location)
+        else { return bilingual("未检测到 EFI 配置", "EFI configuration not detected") }
+        guard !configuration.enabled.isEmpty else { return bilingual("未启用", "Not enabled") }
+        return configuration.enabled.map { name in
+            let version = OpenCoreDriverInstaller.wifiVersion(at: configuration.url, name: name)
+            return "\(name) · \(version ?? bilingual("版本未知", "Unknown version"))"
+        }.joined(separator: "\n")
+    }
+
+    private func selectWiFiDriver() {
+        let active = wifiConfigURL.flatMap { OpenCoreDriverInstaller.wifiConfiguration(at: $0)?.installed } ?? []
+        wifiDriverName = active.first(where: { compatibleWiFiDrivers.contains($0) }) ?? compatibleWiFiDrivers.first ?? ""
+    }
+
     private func driverRow(_ label: String, _ value: String, secondaryValue: Bool = false) -> some View {
-        HStack(alignment: .center, spacing: 20) {
-            Text(label).foregroundStyle(.secondary)
-            Spacer(minLength: 20)
+        LabeledContent(label) {
             Text(value).foregroundStyle(secondaryValue ? .secondary : .primary).multilineTextAlignment(.trailing)
                 .textSelection(.enabled)
-        }.frame(maxWidth: .infinity)
+        }.labeledContentStyle(DriverControlRowStyle())
     }
 }

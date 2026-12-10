@@ -4,6 +4,7 @@ import PowerServiceProtocol
 
 final class PowerService: NSObject, PowerServiceProtocol, NSXPCListenerDelegate, @unchecked Sendable {
     private let transactions = DispatchQueue(label: "org.shenying.mcontrol.power.transactions")
+    private var originalEPP: Int?
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         guard connection.effectiveUserIdentifier != 0 else { return false }
@@ -53,6 +54,18 @@ final class PowerService: NSObject, PowerServiceProtocol, NSXPCListenerDelegate,
                     result = try JSONEncoder().encode(SystemEFI.perform(efi))
                 case .hybridPL1(let value):
                     result = try JSONEncoder().encode(HybridSysctl.setPL1(value))
+                case .hybridPM(let configuration):
+                    result = try JSONEncoder().encode(configuration.apply())
+                case .presetEPP(let value):
+                    if let value {
+                        guard (0...255).contains(value) else { throw ECError.invalid("档位 EPP 超出范围") }
+                        let previous = try HybridPMConfiguration.setEPP(value)
+                        if self.originalEPP == nil { self.originalEPP = previous }
+                    } else if let previous = self.originalEPP {
+                        _ = try HybridPMConfiguration.setEPP(previous)
+                        self.originalEPP = nil
+                    }
+                    result = try JSONEncoder().encode(true)
                 }
                 response.block(result, nil)
             } catch {

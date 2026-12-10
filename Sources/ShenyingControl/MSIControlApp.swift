@@ -19,6 +19,7 @@ struct MSIControlApp: App {
     var body: some Scene {
         WindowGroup("MSI Control", id: "main") {
             RootView(model: model)
+                .disclosureGroupStyle(FullWidthDisclosureStyle())
                 .frame(minWidth: 1_080, minHeight: 720)
                 .environmentObject(localization)
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
@@ -67,11 +68,20 @@ struct MSIControlApp: App {
 final class ControlAppDelegate: NSObject, NSApplicationDelegate {
     static var terminating = false
     static var powerChangeInProgress = false
+    static var pendingUpdate: (incoming: URL, target: URL, work: URL)?
+    private var relaunchURL: URL?
     func applicationDidFinishLaunching(_ notification: Notification) {
         IntegratedHotkeys.shared.start()
+        SoftwareUpdate.shared.start()
     }
     func applicationWillTerminate(_ notification: Notification) {
         IntegratedHotkeys.shared.stop()
+        if let relaunchURL {
+            let launcher = Process()
+            launcher.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            launcher.arguments = ["-n", relaunchURL.path]
+            try? launcher.run()
+        }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !Self.terminating else { return .terminateLater }
@@ -86,16 +96,32 @@ final class ControlAppDelegate: NSObject, NSApplicationDelegate {
                 }
                 try await Task.detached {
                     let bridge = try ECBridgeConnection()
-                    guard bridge.apiVersion >= 13 else { return }
-                    let status = try bridge.powerControlStatus()
-                    if status.owned {
-                        _ = try PerformanceAdministrator.apply(
-                            nil, eco: false, expected: status, allowRegistration: false)
+                    if bridge.apiVersion >= 13 {
+                        let status = try bridge.powerControlStatus()
+                        if status.owned {
+                            _ = try PerformanceAdministrator.apply(
+                                nil, eco: false, expected: status, allowRegistration: false)
+                        }
                     }
+                    try PerformanceAdministrator.applyUnmanagedEPP()
                 }.value
+                if let update = Self.pendingUpdate {
+                    _ = try FileManager.default.replaceItemAt(update.target, withItemAt: update.incoming,
+                                                              backupItemName: nil, options: .usingNewMetadataOnly)
+                    relaunchURL = update.target
+                    Self.pendingUpdate = nil
+                    try? FileManager.default.removeItem(at: update.work)
+                }
                 sender.reply(toApplicationShouldTerminate: true)
             } catch {
                 Self.terminating = false
+                if let update = Self.pendingUpdate {
+                    Self.pendingUpdate = nil
+                    try? FileManager.default.removeItem(at: update.work)
+                    SoftwareUpdate.shared.installationFailed(error)
+                    sender.reply(toApplicationShouldTerminate: false)
+                    return
+                }
                 let failure = NSAlert()
                 failure.messageText = "未能确认恢复，已取消退出"
                 failure.informativeText = error.localizedDescription
@@ -211,6 +237,10 @@ struct CurvePoint: Identifiable, Equatable {
 final class MSIControlModel: ObservableObject {
     private let audioMuteIndicators = AudioMuteIndicatorSync()
     @Published private(set) var successfulSettingsApplyCount = 0
+
+    func reportSettingsApplied() {
+        successfulSettingsApplyCount += 1
+    }
     func showHelp() {
         let alert = NSAlert()
         alert.messageText = t("msi_control_center_help")
@@ -593,6 +623,19 @@ final class MSIControlModel: ObservableObject {
                                            text: mode?.title ?? "已恢复原始设置")
                 }
                 self.performanceStatus = self.describePower(receipt)
+                if let preset, (try? HybridSysctl.integer("debug.hybridpm.route")) == 1 {
+                    let values = UserDefaults.standard.string(forKey: PerformanceEPPPresets.key)
+                        .flatMap(PerformanceEPPPresets.parse) ?? PerformanceEPPPresets.defaults
+                    let epp = values[preset.rawValue]
+                    do {
+                        _ = try await Task.detached {
+                            try PerformanceAdministrator.control(.presetEPP(epp), as: Bool.self)
+                        }.value
+                        self.performanceStatus += " · EPP \(epp)"
+                    } catch {
+                        self.performanceStatus += " · EPP: \(error.localizedDescription)"
+                    }
+                }
                 self.successfulSettingsApplyCount += 1
                 self.readFan()
             } catch {
@@ -619,6 +662,13 @@ final class MSIControlModel: ObservableObject {
                 self.powerControlState = status
                 self.performanceMode = status.preset.map { PerformanceMode.allCases[$0.rawValue] }
                 self.performanceStatus = self.describePower(status)
+                if status.preset == nil, !status.owned, !status.conflict {
+                    do {
+                        try await Task.detached { try PerformanceAdministrator.applyUnmanagedEPP() }.value
+                    } catch {
+                        self.performanceStatus += " · EPP: \(error.localizedDescription)"
+                    }
+                }
             } catch {
                 self.performanceMode = nil
                 self.powerControlState = nil
@@ -643,7 +693,13 @@ final class MSIControlModel: ObservableObject {
         let prefix = status.preset == nil ? "原始设置" : "功耗读回"
         return String(format: "%@ · PL1 %.0f W / PL2 %.0f W", prefix, values.0, values.1)
     }
-    func installDriver() { installMessage = OpenCoreDriverInstaller.install(); showingInstallResult = true; monitor.refresh() }
+    func installDriver(_ driver: OpenCoreDriverInstaller.Driver = .ec, wifiDriverName: String? = nil,
+                       downloads: [String: URL] = [:],
+                       onInstalled: (URL) -> Void = { _ in }) {
+        installMessage = OpenCoreDriverInstaller.install(driver, onInstalled: onInstalled, wifiDriverName: wifiDriverName, downloads: downloads)
+        showingInstallResult = true
+        monitor.refresh()
+    }
 }
 
 @MainActor

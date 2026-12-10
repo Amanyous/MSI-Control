@@ -4,7 +4,7 @@ import PowerServiceProtocol
 import ServiceManagement
 
 enum PerformanceAdministrator {
-    private static let serviceRevision = 3
+    private static let serviceRevision = 5
     private static let revisionKey = "mcontrol.hardwareServiceRevision"
     private static let registrationLock = NSLock()
 
@@ -72,11 +72,22 @@ enum PerformanceAdministrator {
               status.preset == preset else {
             throw ECError.mismatch("延迟校验未通过，可能被固件或其他控制器覆盖；已停止自动写入。")
         }
+        if preset == nil {
+            _ = try send(JSONEncoder().encode(HardwareServiceRequest.presetEPP(nil)), hardware: true)
+            try applyUnmanagedEPP()
+        }
         return status
     }
 
-    static func control<T: Decodable>(_ request: HardwareServiceRequest, as type: T.Type) throws -> T {
-        try prepareService(allowRegistration: true)
+    static func applyUnmanagedEPP() throws {
+        guard serviceEnabled, (try? HybridSysctl.integer("debug.hybridpm.route")) == 1,
+              try HybridSysctl.integer("debug.hybridpm.epp") != PerformanceEPPPresets.unmanaged else { return }
+        _ = try control(.presetEPP(PerformanceEPPPresets.unmanaged), as: Bool.self, allowRegistration: false)
+    }
+
+    static func control<T: Decodable>(_ request: HardwareServiceRequest, as type: T.Type,
+                                      allowRegistration: Bool = true) throws -> T {
+        try prepareService(allowRegistration: allowRegistration)
         let data = try send(try JSONEncoder().encode(request), hardware: true)
         return try JSONDecoder().decode(type, from: data)
     }

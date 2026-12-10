@@ -23,6 +23,8 @@ public enum HardwareServiceRequest: Codable, Sendable {
     case fan(FanServiceRequest)
     case efi(EFIServiceRequest)
     case hybridPL1(String)
+    case hybridPM(HybridPMConfiguration)
+    case presetEPP(Int?)
 }
 
 public enum FanServiceRequest: Codable, Sendable {
