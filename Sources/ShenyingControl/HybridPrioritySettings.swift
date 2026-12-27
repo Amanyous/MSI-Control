@@ -181,6 +181,9 @@ struct HybridPrioritySettings: View {
         .padding(.leading, 16)
         if !status.isEmpty {
             DisclosureGroup {
+                if let count = try? HybridSysctl.integer("hw.perflevel2.physicalcpu"), count > 0 {
+                    LabeledContent(bilingual("低功耗核心（LP-E）", "Low-Power Cores (LP-E)"), value: "\(count)")
+                }
                 Text(status).font(.caption.monospaced()).textSelection(.enabled)
             } label: {
                 Text(bilingual("驱动诊断", "Driver Diagnostics")).font(.subheadline)
