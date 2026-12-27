@@ -1617,6 +1617,8 @@ struct DriverConfigurationPage: View {
                     HybridPMSettings(onApply: model.reportSettingsApplied, refreshRevision: loadRefresh)
                 }
                 Divider()
+                NullMothDriverSettings(configURL: wifiConfigURL, revision: wifiConfigRevision)
+                Divider()
                 DisclosureGroup(isExpanded: $wifiExpanded) {
                 ForbiddenWiFiSettings(efi: efi, installed: installedDrivers?.contains(.wifi),
                                       adapter: wifiAdapter, compatibleDrivers: compatibleWiFiDrivers, driverName: $wifiDriverName,
