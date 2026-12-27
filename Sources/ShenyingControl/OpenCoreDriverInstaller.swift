@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import PowerServiceProtocol
 
 @MainActor
 enum OpenCoreDriverInstaller {
@@ -200,12 +199,6 @@ enum OpenCoreDriverInstaller {
 
     static func install(_ driver: Driver = .ec, onInstalled: (URL) -> Void = { _ in }, wifiDriverName: String? = nil,
                         downloads: [String: URL] = [:]) -> String {
-        if driver == .cores || driver == .power {
-            guard (try? HybridSysctl.string("kern.osversion")) == "25G342" else {
-                return bilingual("未验证此 macOS 构建的驱动兼容性。EFI 未修改。",
-                                 "Driver compatibility is not verified for this macOS build. EFI was not changed.")
-            }
-        }
         if driver == .wifi {
             guard let adapter = detectWiFiAdapter(), let wifiDriverName,
                   compatibleWiFiDrivers(for: adapter).contains(wifiDriverName) else {
