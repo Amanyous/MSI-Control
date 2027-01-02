@@ -57,6 +57,9 @@ struct SettingsSuccessToast: ViewModifier {
             .allowsHitTesting(false)
         }
         .onChange(of: model.successfulSettingsApplyCount) { _, _ in present() }
+        .onChange(of: model.successfulFanPresetSaveCount) { _, _ in
+            present(bilingual("当前风扇曲线预设已保存", "Current fan curve preset saved"))
+        }
         .onChange(of: lighting.successfulApplyCount) { _, _ in present() }
         .onChange(of: battery.successfulApplyCount) { _, _ in present() }
         .task(id: dismissalID) {
@@ -72,9 +75,9 @@ struct SettingsSuccessToast: ViewModifier {
         .onDisappear { showToast = false }
     }
 
-    private func present() {
+    private func present(_ message: String? = nil) {
         withAnimation(animation) {
-            toastMessage = t("配置已成功应用")
+            toastMessage = message ?? t("配置已成功应用")
             showToast = true
         }
         dismissalID = UUID()

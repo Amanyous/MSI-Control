@@ -1,10 +1,20 @@
 import AppKit
 import Foundation
+import PowerServiceProtocol
 
 @MainActor
 enum OpenCoreDriverInstaller {
     enum Driver: CaseIterable, Hashable {
         case ec, cores, power, wifi
+
+        nonisolated var bundledIdentifier: String? {
+            switch self {
+            case .ec: "org.shenying.msiecbridge"
+            case .cores: "io.github.rodgod-rr.IntelHybridCores"
+            case .power: "org.anv1552.HybridPM"
+            case .wifi: nil
+            }
+        }
 
         var names: [String] {
             switch self {
@@ -123,30 +133,30 @@ enum OpenCoreDriverInstaller {
         }
     }
 
-    nonisolated static func loadedDrivers() -> Set<Driver>? {
+    nonisolated static func loadedDriverVersions() -> [Driver: String] {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/kmutil")
         process.arguments = ["showloaded", "--list-only"]
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
+        guard (try? process.run()) != nil else { return [:] }
         let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         process.waitUntilExit()
-        guard process.terminationStatus == 0, !output.isEmpty else { return nil }
-        let identifiers = Set(output.split(whereSeparator: \.isWhitespace))
-        return Set(Driver.allCases.filter { driver in
-            let identifier: String
-            switch driver {
-            case .ec: identifier = "org.shenying.msiecbridge"
-            case .cores: identifier = "io.github.rodgod-rr.IntelHybridCores"
-            case .power: identifier = "org.anv1552.HybridPM"
-            case .wifi:
-                return identifiers.contains("org.forbiddenitlwm.ForbiddenItlwm")
-                    || identifiers.contains("com.zxystd.AirportItlwm")
+        guard process.terminationStatus == 0 else { return [:] }
+        var versions: [Driver: String] = [:]
+        for line in output.split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            for driver in Driver.allCases {
+                let identifiers = driver.bundledIdentifier.map { [$0] }
+                    ?? ["org.forbiddenitlwm.ForbiddenItlwm", "com.zxystd.AirportItlwm"]
+                guard let index = fields.firstIndex(where: { identifiers.contains(String($0)) }) else { continue }
+                let next = fields.index(after: index)
+                let token = next < fields.endIndex ? fields[next] : ""
+                versions[driver] = token.first == "(" && token.last == ")" ? String(token.dropFirst().dropLast()) : ""
             }
-            return identifiers.contains(Substring(identifier))
-        })
+        }
+        return versions
     }
 
     static func installedDrivers(at location: URL) -> Set<Driver>? {
@@ -199,6 +209,12 @@ enum OpenCoreDriverInstaller {
 
     static func install(_ driver: Driver = .ec, onInstalled: (URL) -> Void = { _ in }, wifiDriverName: String? = nil,
                         downloads: [String: URL] = [:]) -> String {
+        if driver == .cores || driver == .power {
+            guard (try? HybridSysctl.string("kern.osversion")) == "25G342" else {
+                return bilingual("未验证此 macOS 构建的驱动兼容性。EFI 未修改。",
+                                 "Driver compatibility is not verified for this macOS build. EFI was not changed.")
+            }
+        }
         if driver == .wifi {
             guard let adapter = detectWiFiAdapter(), let wifiDriverName,
                   compatibleWiFiDrivers(for: adapter).contains(wifiDriverName) else {
@@ -235,7 +251,10 @@ enum OpenCoreDriverInstaller {
         guard panel.runModal() == .OK, let selected = panel.url else { return "已取消。" }
 
         guard let (oc, configURL) = locateOpenCoreConfig(from: selected) else {
-            return "在所选位置找不到 config.plist。\n\n你选的是：\(selected.path)\n\n请在文件选择窗口进入已挂载的 EFI 分区，直接选择 EFI/OC/config.plist。"
+            return bilingual(
+                "在所选位置找不到 config.plist。\n\n你选的是：\(selected.path)\n\n请在文件选择窗口进入已挂载的 EFI 分区，直接选择 EFI/OC/config.plist。",
+                "Could not find config.plist at the selected location.\n\nSelected: \(selected.path)\n\nIn the file picker, open the mounted EFI partition and select EFI/OC/config.plist."
+            )
         }
         let kextURL = oc.appendingPathComponent("Kexts/\(source.lastPathComponent)", isDirectory: true)
         guard source.resolvingSymlinksInPath().standardizedFileURL != kextURL.resolvingSymlinksInPath().standardizedFileURL else {
@@ -292,8 +311,36 @@ enum OpenCoreDriverInstaller {
             if installedDrivers(at: configURL)?.contains(driver) == true { onInstalled(configURL) }
             return result
         } catch {
-            return "安装失败：\(error.localizedDescription)"
+            return bilingual("安装失败：", "Installation failed: ") + translated(error.localizedDescription)
         }
+    }
+
+    static func bundledUpdate(for driver: Driver, at location: URL?, loadedVersion: String?)
+        -> (installed: String, bundled: String)? {
+        let name = driver.names[0]
+        guard let identifier = driver.bundledIdentifier,
+              let bundled = bundledKextURL(name: name) else { return nil }
+        func version(at bundle: URL) -> (build: String, display: String)? {
+            guard let data = try? Data(contentsOf: bundle.appendingPathComponent("Contents/Info.plist")),
+                  let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                  info["CFBundleIdentifier"] as? String == identifier,
+                  let build = info["CFBundleVersion"] as? String else { return nil }
+            return (build, info["CFBundleShortVersionString"] as? String ?? build)
+        }
+        let old: (build: String, display: String)?
+        if let location, let (oc, _) = locateOpenCoreConfig(from: location) {
+            old = version(at: oc.appendingPathComponent("Kexts/\(name)"))
+        } else {
+            old = loadedVersion.map { ($0, $0) }
+        }
+        guard let old, let new = version(at: bundled),
+              [old.build, new.build].allSatisfy({ $0.range(of: #"^[0-9]+(\.[0-9]+)*$"#, options: .regularExpression) != nil }),
+              old.build.compare(new.build, options: .numeric) == .orderedAscending else { return nil }
+        if old.display == old.build && new.display != new.build || old.display == new.display {
+            return ("\(old.display == old.build ? "" : "\(old.display) · ")\(bilingual("构建", "Build")) \(old.build)",
+                    "\(new.display) · \(new.build)")
+        }
+        return (old.display, new.display)
     }
 
     static func wifiVersion(at location: URL, name: String) -> String? {

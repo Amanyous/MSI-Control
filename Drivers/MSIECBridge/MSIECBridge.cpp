@@ -25,7 +25,7 @@ extern "C" int wrmsr_carefully(uint32_t msr, uint64_t value);
 
 static kern_return_t msiec_start(kmod_info *, void *) { return KMOD_RETURN_SUCCESS; }
 static kern_return_t msiec_stop(kmod_info *, void *) { return KMOD_RETURN_SUCCESS; }
-KMOD_EXPLICIT_DECL(org_shenying_msiecbridge, "0.4.9", msiec_start, msiec_stop)
+KMOD_EXPLICIT_DECL(org_shenying_msiecbridge, "0.4.11", msiec_start, msiec_stop)
 
 class MSIEmbeddedControllerBridge : public IOService {
     OSDeclareDefaultStructors(MSIEmbeddedControllerBridge)
@@ -131,7 +131,7 @@ bool MSIEmbeddedControllerBridge::start(IOService *provider) {
     sleepNotifier = registerPrioritySleepWakeInterest(powerNotification, this);
     if (!sleepNotifier) return false;
     setProperty("MSIECAPI", MSIECPolicy::apiVersion, 32);
-    setProperty("MSIECDriverVersion", "0.4.9");
+    setProperty("MSIECDriverVersion", "0.4.11");
     setProperty("MSIECCounterProtocol", CoreCounters::version, 32);
     setProperty("MSIECCounterCache", CoreCounters::cacheVersion, 32);
     setProperty("MSIECStatus", "Ready; explicit user requests only");
@@ -281,6 +281,12 @@ IOReturn MSIEmbeddedControllerBridge::setFanMode(uint64_t mode, uint64_t expecte
         if (result == kIOReturnSuccess) result = read(address, &current);
         *after = current;
         if (result == kIOReturnSuccess && current != mode) result = kIOReturnError;
+        if (result == kIOReturnSuccess && address == MSIECPolicy::fanModeAddress && powerCaptured &&
+            (!ecOwned || expected == fanLast)) {
+            // A verified explicit fan selection supersedes the power preset's fan setting.
+            ecOwned = ecOwned && shiftLast != shiftOriginal;
+            fanOriginal = fanLast = current;
+        }
     }
     IOLockUnlock(lock);
     return result;
@@ -769,6 +775,10 @@ IOReturn MSIEmbeddedControllerBridge::powerTransactionLocked(const uint64_t *in,
             targetFan = CPUPowerPolicy::restoreOwnedByte(ecOwned, fanOriginal, fan, fanLast);
         }
         if (eco) { targetShift = 0xC2; targetFan = 0x0D; }
+    } else if (in[0] == 4) {
+        target = CPUPowerPolicy::restoreOwnedPackage(powerOwned, powerOriginal, current, powerLast);
+        targetShift = 0xC4;
+        targetFan = 0x0D;
     } else {
         if (!CPUPowerPolicy::target(powerOriginal, current, unit, static_cast<unsigned>(in[0]), &target)) {
             return kIOReturnUnsupported;
@@ -776,6 +786,7 @@ IOReturn MSIEmbeddedControllerBridge::powerTransactionLocked(const uint64_t *in,
         targetShift = in[0] >= 3 ? 0xC4 : 0xC1;
         targetFan = in[0] == 1 ? 0x1D : 0x0D;
     }
+    if (!restore && fan == 0x8D) targetFan = fan;
     const uint64_t before = current;
     const uint8_t beforeShift = shift, beforeFan = fan;
     bool attemptedPower = false, attemptedShift = false, attemptedFan = false;

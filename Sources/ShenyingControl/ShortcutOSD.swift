@@ -69,7 +69,7 @@ final class ShortcutOSD {
         if let locked = WindowsNumLock.lockState() {
             let value: Double = locked ? 1 : 0
             if let old = previous.updateValue(value, forKey: "numLock"), old != value {
-                show(symbol: locked ? "osd.numlock" : "osd.numlock.slash", title: "Num Lock",
+                show(symbol: locked ? "osd.numlock" : "osd.numlock.slash", title: bilingual("数字锁定", "Num Lock"),
                      detail: t(locked ? "osdOn" : "osdOff"), state: locked)
             }
         } else {

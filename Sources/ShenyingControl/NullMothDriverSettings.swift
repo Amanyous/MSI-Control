@@ -20,6 +20,12 @@ struct NullMothDriverSettings: View {
                                value: snapshot?.loaded ?? unavailable)
                 parameterRow(bilingual("内屏亮度", "Built-in Brightness"), key: "nvrmacpibl")
                 parameterRow("HiDPI", key: "nvfbhidpi")
+                parameterToggle(bilingual("显示启动日志", "Show Startup Text"), key: "-v")
+                    .help(bilingual("启动时以文字显示进度，便于排查卡住的位置。下次从所选 EFI 重启时生效。",
+                                    "Shows startup messages to help diagnose hangs. Takes effect after restarting from the selected EFI."))
+                if let result {
+                    Text(result).font(.caption).textSelection(.enabled)
+                }
                 HStack {
                     Button(bilingual("打开 1401", "Open 1401"), systemImage: "arrow.up.forward.app") {
                         openApp("1401")
@@ -41,7 +47,7 @@ struct NullMothDriverSettings: View {
                                 isPresented: $confirming, presenting: pending) { change in
                 Button(bilingual("备份并应用", "Back Up and Apply")) { apply(change) }
             } message: { change in
-                Text("\(change.url.path)\n\(change.key): \(setting(change.key, in: snapshot?.configured)) → \(change.enabled ? change.key + "=1" : bilingual("未设置", "Not set"))\n" +
+                Text("\(change.url.path)\n\(change.key): \(setting(change.key, in: snapshot?.configured)) → \(change.enabled ? Self.enabledArgument(for: change.key) : bilingual("未设置", "Not set"))\n" +
                      bilingual("OpenCore 将在启动时重新应用 EFI 的 boot-args。需从此 EFI 重启。", "OpenCore will reapply this EFI's boot-args at startup. Restart from this EFI."))
             }
         } label: {
@@ -51,27 +57,32 @@ struct NullMothDriverSettings: View {
 
     private var unavailable: String { bilingual("未检测到", "Not detected") }
 
+    nonisolated private static func enabledArgument(for key: String) -> String {
+        key == "-v" ? key : key + "=1"
+    }
+
+    private func parameterToggle(_ title: String, key: String) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { setting(key, in: snapshot?.configured) == Self.enabledArgument(for: key) },
+            set: { enabled in
+                guard let configURL, snapshot?.url == configURL, let original = snapshot?.original else { return }
+                pending = Change(url: configURL, original: original, key: key, enabled: enabled)
+                confirming = true
+            }
+        ))
+        .toggleStyle(.switch)
+        .disabled(configURL == nil || snapshot?.url != configURL || snapshot?.configured == nil || writing)
+    }
+
     private func parameterRow(_ title: String, key: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Toggle(title, isOn: Binding(
-                get: { setting(key, in: snapshot?.configured) == key + "=1" },
-                set: { enabled in
-                    guard let configURL, snapshot?.url == configURL, let original = snapshot?.original else { return }
-                    pending = Change(url: configURL, original: original, key: key, enabled: enabled)
-                    confirming = true
-                }
-            ))
-            .toggleStyle(.switch)
-            .disabled(configURL == nil || snapshot?.url != configURL || snapshot?.configured == nil || writing)
+            parameterToggle(title, key: key)
             VStack(alignment: .leading, spacing: 3) {
                 Text(bilingual("本次启动参数", "Booted Arguments") + ": " + setting(key, in: snapshot?.booted))
                 Text(bilingual("所选 EFI 参数", "Selected EFI Arguments") + ": " + setting(key, in: snapshot?.configured))
                     .foregroundStyle(.secondary)
             }
             .font(.caption)
-            if key == "nvfbhidpi", let result {
-                Text(result).font(.caption).textSelection(.enabled)
-            }
         }
     }
 
@@ -95,7 +106,7 @@ struct NullMothDriverSettings: View {
             else { throw CocoaError(.fileReadCorruptFile) }
             let tokens = args.matches(of: try Regex(pattern)).map { String($0.0) }
             var next = tokens.filter { $0 != key && !$0.hasPrefix(key + "=") }
-            if enabled { next.append(key + "=1") }
+            if enabled { next.append(NullMothDriverSettings.enabledArgument(for: key)) }
             apple["boot-args"] = next.joined(separator: " ")
             add[guid] = apple
             var replaced = delete[guid] as? [String] ?? []
@@ -134,6 +145,9 @@ struct NullMothDriverSettings: View {
 
     private func setting(_ key: String, in arguments: String?) -> String {
         guard let arguments else { return bilingual("未读取", "Unavailable") }
+        if key == "-v", let regex = try? Regex(#"(?:[^\s"'\\]|\\.|"[^"]*"|'[^']*')+"#) {
+            return arguments.matches(of: regex).contains { $0.0 == "-v" } ? "-v" : bilingual("未设置", "Not set")
+        }
         let matches = arguments.split(whereSeparator: \.isWhitespace).filter {
             $0 == key || $0.hasPrefix(key + "=")
         }

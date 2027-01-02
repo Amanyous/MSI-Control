@@ -24,6 +24,7 @@ private struct DiskCapacityProgressStyle: ProgressViewStyle {
 
 struct ContentView: View {
     @ObservedObject var model: MSIControlModel
+    @EnvironmentObject private var localization: AppLocalization
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Group {
@@ -41,6 +42,7 @@ struct ContentView: View {
             model: model, lighting: model.lighting, battery: model.battery
         ))
         .navigationTitle(model.section.title)
+        .environment(\.locale, localization.locale)
         .transaction {
             // Transparency and contrast do not imply a request to disable motion.
             if reduceMotion { $0.animation = nil }
@@ -194,7 +196,7 @@ struct DashboardPage: View {
                         statusRow(t("ecDriver"), translated(monitor.ecStatus))
                         statusRow(t("ecIdentity"), translated(monitor.ecIdentity))
                         statusRow(t("coresThreads"), "\(monitor.physicalCPUs) / \(monitor.logicalCPUs)")
-                        statusRow("电池健康度", model.battery.battery.healthPercent.map { String(format: "%.1f%% · 正常", $0) } ?? "—")
+                        statusRow("电池健康度", model.battery.battery.healthPercent.map { String(format: "%.1f%%", $0) + " · " + t("normal") } ?? "—")
                     }
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     Divider()
@@ -205,7 +207,7 @@ struct DashboardPage: View {
                                 color: displayMemoryFraction > 0.85 ? .orange : .accentColor
                             ))
                             .labelsHidden()
-                            .accessibilityLabel("内存使用率")
+                            .accessibilityLabel(t("内存使用率"))
                             .padding(.vertical, 2)
                             .animation(reduceMotion ? nil : .spring(duration: 0.5), value: displayMemoryFraction)
                         if let disk = monitor.diskInfo {
@@ -227,7 +229,7 @@ struct DashboardPage: View {
                                     color: displayDiskFraction > 0.9 ? .red : .accentColor
                                 ))
                                 .labelsHidden()
-                                .accessibilityLabel("磁盘使用率")
+                                .accessibilityLabel(t("磁盘使用率"))
                                 .padding(.vertical, 2)
                                 .animation(reduceMotion ? nil : .spring(duration: 0.5), value: displayDiskFraction)
                             statusRow("磁盘格式", disk.format)
@@ -406,7 +408,7 @@ struct DashboardPage: View {
 
     private func statusRow(_ label: String, _ value: String) -> some View {
         HStack(spacing: 12) {
-            Text(label).foregroundStyle(.secondary)
+            Text(t(label)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(value).foregroundStyle(.primary).multilineTextAlignment(.trailing).monospacedDigit()
                 .textSelection(.enabled)
@@ -456,7 +458,7 @@ private struct SensorMetric: View {
             ))
             .frame(width: 96, height: 96)
             .accessibilityHidden(true)
-            Text(title).foregroundStyle(.secondary)
+            Text(t(title)).foregroundStyle(.secondary)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             Text(conciseSource)
@@ -470,7 +472,7 @@ private struct SensorMetric: View {
         }
         .frame(minWidth: 112, maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
+        .accessibilityLabel(t(title))
         .accessibilityValue("\(reading.formatted(decimals: decimals)) \(unit)")
         .accessibilityHint(translated(reading.issue ?? reading.source ?? ""))
     }
@@ -554,6 +556,30 @@ struct FanPage: View {
     private var canEdit: Bool {
         !model.fanModeBusy && !isAutoMode
     }
+
+    private var curveFanPicker: some View {
+        Picker(t("fan_3e41bc3f"), selection: $model.selectedCurveFan) {
+            Text(t("fan_1")).tag(0)
+            Text(t("fan_2")).tag(1)
+        }
+        .pickerStyle(.segmented)
+        .disabled(!canEdit)
+    }
+
+    private var curvePresetActions: some View {
+        HStack(spacing: 8) {
+            Button(bilingual("保存曲线预设", "Save Curve Preset"), systemImage: "tray.and.arrow.down") {
+                model.saveFanCurvePreset()
+            }
+            .disabled(!canEdit || model.fixedFanSpeed || model.editableCurve.isEmpty || model.selectedFanMaximumRPM == 0)
+            Button(bilingual("恢复默认", "Restore Defaults"), systemImage: "arrow.counterclockwise") {
+                model.setFanPreset(model.currentPreset, useSaved: false)
+            }
+            .disabled(!canEdit || model.editableCurve.isEmpty || model.selectedFanMaximumRPM == 0)
+            .help(bilingual("恢复当前档位的内置曲线。", "Restore the built-in curve for the selected preset."))
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -574,7 +600,7 @@ struct FanPage: View {
                 }.pickerStyle(.segmented).disabled(model.fanModeBusy || model.loadedFanMode == nil)
                 if !isAutoMode {
                   HStack(spacing: 8) {
-                    ForEach(FanPreset.allCases, id: \.self) { preset in
+                    ForEach(FanPreset.allCases.filter { $0 != .custom }, id: \.self) { preset in
                         Button(preset.title) {
                             model.setFanPreset(preset)
                             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -595,27 +621,40 @@ struct FanPage: View {
                         .contentTransition(.numericText())
                         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: model.monitor.sensors.fan2.value ?? 0)
                 }
+                LabeledContent(bilingual("最大转速校准", "Maximum RPM Calibration")) {
+                    HStack(spacing: 8) {
+                        if model.fanCalibrationRunning { ProgressView().controlSize(.small) }
+                        Button(bilingual("校准", "Calibrate"), systemImage: "speedometer") {
+                            model.calibrateFanSpeed()
+                        }
+                        .disabled(!canEdit)
+                        .help(bilingual("手动模式下短暂开启强冷，分别测量两个风扇的最大转速。", "Briefly enables Cooler Boost in Manual mode to measure both fans."))
+                    }
+                }
                 Toggle(t("strongCooling"), isOn: Binding(get: { model.coolerBoost }, set: { _ in model.toggleBoost() }))
                     .disabled(isAutoMode || model.fanModeBusy)
                     .opacity(isAutoMode ? 0.5 : 1)
-                    .help(canEdit ? t("strongCooling") : t("自动模式下由系统接管，无法开启强冷"))
-                Toggle(bilingual("智能启停（低温停转）", "Zero RPM at Low Temperature"), isOn: Binding(
-                    get: { model.zeroRPM }, set: { model.setZeroRPM($0) }
-                ))
-                .disabled(!canEdit || model.fixedFanSpeed || !model.editableCurve.contains { $0.temperature < 45 })
-                .opacity(isAutoMode ? 0.5 : 1)
-                .help(bilingual("仅将当前风扇低于 45°C 的曲线节点设为 0%；实际停转由固件决定，点击应用后生效。", "Set this fan's curve points below 45°C to 0%. Firmware determines whether it stops. Takes effect after Apply."))
                 if !model.fanModeStatus.isEmpty {
                     Text(translated(model.fanModeStatus)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                 Text(t("fanCurve")).font(.headline)
-                Picker(t("fan_3e41bc3f"), selection: $model.selectedCurveFan) {
-                    Text(t("fan_1")).tag(0)
-                    Text(t("fan_2")).tag(1)
-                }.pickerStyle(.segmented)
-                .disabled(!canEdit)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        curveFanPicker
+                        curvePresetActions
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 8) {
+                        curveFanPicker
+                        curvePresetActions
+                    }
+                }
+                if model.selectedFanMaximumRPM == 0 {
+                    Text(bilingual("尚未校准最大转速", "Maximum RPM not calibrated"))
+                        .foregroundStyle(.secondary)
+                } else {
                 if !isAutoMode {
                     Picker(bilingual("调节方式", "Control Method"), selection: Binding(get: { model.fixedFanSpeed }, set: {
                         model.setFanAdjustmentMode($0)
@@ -628,14 +667,19 @@ struct FanPage: View {
                 }
                 if model.fixedFanSpeed && !isAutoMode {
                     HStack(alignment: .center, spacing: 12) {
-                        Text(bilingual("输出比例", "Output")).frame(width: 70, alignment: .leading)
-                        Slider(value: Binding(get: { model.editableCurve.first?.speed ?? 40 }, set: {
-                            model.setFixedSpeed($0)
-                        }), in: 20...100, step: 1)
+                        Text(bilingual("目标转速", "Target RPM")).frame(width: 70, alignment: .leading)
+                        Slider(value: Binding(get: {
+                            max(20, model.editableCurve.first?.speed ?? 40) * model.selectedFanMaximumRPM / 100
+                        }, set: {
+                            model.setFixedSpeed(($0 * 100 / model.selectedFanMaximumRPM).rounded())
+                        }), in: (model.selectedFanMaximumRPM * 0.2)...model.selectedFanMaximumRPM)
                         .tint(.accentColor)
                         .frame(maxWidth: .infinity)
-                        Text("\(Int(model.editableCurve.first?.speed ?? 40))%")
-                            .monospacedDigit().frame(width: 52, alignment: .trailing)
+                        let rpm = Int((model.editableCurve.first?.speed ?? 40) * model.selectedFanMaximumRPM / 100)
+                        Text("\(rpm) RPM")
+                            .monospacedDigit().frame(width: 100, alignment: .trailing)
+                            .contentTransition(.numericText())
+                            .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: rpm)
                     }
                     .disabled(!canEdit)
                 } else {
@@ -647,13 +691,13 @@ struct FanPage: View {
                 if model.selectedCurveFan == 0 {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach($model.curvePoints) { $point in
-                            CurveSlider(point: $point, isDisabled: !canEdit, allowsZero: model.zeroRPM) { model.markFanCustom() }
+                            CurveSlider(point: $point, isDisabled: !canEdit, maximumRPM: model.selectedFanMaximumRPM)
                         }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach($model.gpuCurvePoints) { $point in
-                            CurveSlider(point: $point, isDisabled: !canEdit, allowsZero: model.zeroRPM) { model.markFanCustom() }
+                            CurveSlider(point: $point, isDisabled: !canEdit, maximumRPM: model.selectedFanMaximumRPM)
                         }
                     }
                 }
@@ -661,6 +705,7 @@ struct FanPage: View {
                 .frame(maxWidth: .infinity)
                 .grayscale(isAutoMode ? 1 : 0)
                 .opacity(isAutoMode ? 0.4 : 1)
+                }
                 }
                 }
             }
@@ -713,6 +758,7 @@ private struct FanCurveChart: View {
     @State private var draggedIndex: Int?
     @State private var hoveredTemperature: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var maximumRPM: Double { max(1, model.selectedFanMaximumRPM) }
     private var temperatures: [Double] { Array(Set(model.editableCurve.map(\.temperature))).sorted() }
     private var hoveredPoint: CurvePoint? {
         model.editableCurve.first { $0.temperature == hoveredTemperature }
@@ -724,9 +770,9 @@ private struct FanCurveChart: View {
     var body: some View {
                 Chart {
                 ForEach(model.editableCurve) { point in
-                    LineMark(x: .value("°C", point.temperature), y: .value("%", point.speed))
+                    LineMark(x: .value("°C", point.temperature), y: .value("RPM", point.speed * maximumRPM / 100))
                         .interpolationMethod(.monotone)
-                    PointMark(x: .value("°C", point.temperature), y: .value("%", point.speed))
+                    PointMark(x: .value("°C", point.temperature), y: .value("RPM", point.speed * maximumRPM / 100))
                 }
                 if let temperature = monitor.sensors.temperature.value, temperature.isFinite,
                    temperatureDomain.contains(temperature) {
@@ -734,14 +780,9 @@ private struct FanCurveChart: View {
                         .foregroundStyle(Color.accentColor)
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 }
-                if let point = hoveredPoint {
-                    RuleMark(x: .value("°C", point.temperature))
-                        .foregroundStyle(.secondary)
-                        .lineStyle(StrokeStyle(lineWidth: 1))
-                }
                 }
                 .chartXScale(domain: temperatureDomain)
-                .chartYScale(domain: 0...100).chartXAxisLabel("°C").chartYAxisLabel("%")
+                .chartYScale(domain: 0...maximumRPM).chartXAxisLabel("°C").chartYAxisLabel("RPM")
                 .chartXAxis {
                     AxisMarks(position: .bottom, values: temperatures) {
                         AxisGridLine()
@@ -750,7 +791,7 @@ private struct FanCurveChart: View {
                     }
                 }
                 .chartYAxis {
-                    AxisMarks(position: .leading, values: [0, 50, 100]) {
+                    AxisMarks(position: .leading) {
                         AxisGridLine()
                         AxisTick()
                         AxisValueLabel()
@@ -781,7 +822,13 @@ private struct FanCurveChart: View {
                         if let point = hoveredPoint, let anchor = proxy.plotFrame,
                            let x = proxy.position(forX: point.temperature) {
                             let frame = geometry[anchor]
-                            Text("\(Int(point.temperature))°C · \(Int(point.speed))%")
+                            let rpm = Int(point.speed * maximumRPM / 100)
+                            Rectangle()
+                                .fill(.secondary)
+                                .frame(width: 1, height: frame.height)
+                                .position(x: frame.minX + x, y: frame.midY)
+                                .allowsHitTesting(false)
+                            Text("\(Int(point.temperature))°C · \(rpm) RPM")
                                 .font(.caption).monospacedDigit()
                                 .lineLimit(1).fixedSize()
                                 .padding(.horizontal, 6).padding(.vertical, 2)
@@ -803,9 +850,10 @@ private struct FanCurveChart: View {
                                             hoveredTemperature = nil
                                             return
                                         }
-                                        hoveredTemperature = temperatures.min {
+                                        let nearest = temperatures.min {
                                             abs($0 - temperature) < abs($1 - temperature)
                                         }
+                                        if hoveredTemperature != nearest { hoveredTemperature = nearest }
                                     case .ended:
                                         hoveredTemperature = nil
                                     }
@@ -823,18 +871,21 @@ private struct FanCurveChart: View {
                                         }
                                         guard let index = draggedIndex, points.indices.contains(index),
                                               let speed: Double = proxy.value(atY: gesture.location.y - frame.minY) else { return }
-                                        let minimum = model.zeroRPM && points[index].temperature < 45 ? 0.0 : 20.0
-                                        points[index].speed = min(100, max(minimum, speed.rounded()))
+                                        let minimum = 20.0
+                                        points[index].speed = min(100, max(minimum, (speed * 100 / maximumRPM).rounded()))
                                         model.editableCurve = points
                                     }
                                     .onEnded { _ in draggedIndex = nil })
                         }
                     }
+                    .transaction {
+                        $0.animation = nil
+                        $0.disablesAnimations = true
+                    }
                 }
                 .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8), value: model.editableCurve)
                 .animation(reduceMotion ? nil : .linear(duration: 0.5), value: monitor.sensors.temperature.value)
                 .padding(.top, 20)
-                .help(bilingual("悬停查看温度节点与输出比例；手动模式可拖拽节点，点击应用后生效。", "Hover to inspect temperature and output. Drag nodes in Manual mode; use Apply to save."))
                 .onChange(of: model.selectedCurveFan) { _, _ in
                     draggedIndex = nil
                     hoveredTemperature = nil
@@ -845,25 +896,33 @@ private struct FanCurveChart: View {
                 }
     }
     private func distance(_ point: CurvePoint, _ proxy: ChartProxy, _ frame: CGRect, _ location: CGPoint) -> Double {
-        guard let x = proxy.position(forX: point.temperature), let y = proxy.position(forY: point.speed) else { return .infinity }
+        guard let x = proxy.position(forX: point.temperature), let y = proxy.position(forY: point.speed * maximumRPM / 100) else { return .infinity }
         return hypot(x + frame.minX - location.x, y + frame.minY - location.y)
     }
 }
 
 private struct CurveSlider: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var point: CurvePoint
     let isDisabled: Bool
-    var allowsZero = false
-    var onChange: () -> Void
+    let maximumRPM: Double
+    private let minimumPercent = 20.0
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Text("\(Int(point.temperature)) °C").frame(width: 50, alignment: .leading)
-            Slider(value: Binding(get: { point.speed }, set: { point.speed = $0; onChange() }), in: (allowsZero && point.temperature < 45 ? 0.0 : 20.0)...100, step: 1)
+            Slider(value: Binding(get: {
+                min(100, max(minimumPercent, point.speed)) * maximumRPM / 100
+            }, set: {
+                point.speed = ($0 * 100 / maximumRPM).rounded()
+            }), in: (minimumPercent * maximumRPM / 100)...maximumRPM)
                 .tint(.accentColor)
                 .frame(maxWidth: .infinity)
                 .disabled(isDisabled)
                 .accessibilityLabel("\(Int(point.temperature)) °C")
-            Text("\(Int(point.speed))%").monospacedDigit().frame(width: 52, alignment: .trailing)
+            let rpm = Int(point.speed * maximumRPM / 100)
+            Text("\(rpm) RPM").monospacedDigit().frame(width: 100, alignment: .trailing)
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: rpm)
                 .foregroundStyle(isDisabled ? Color.secondary : Color.primary)
                 .opacity(isDisabled ? 0.5 : 1)
         }
@@ -1501,18 +1560,25 @@ struct DriverInstallHeading: View {
     let install: () -> Void
     var installEnabled = true
     var rowLabel: String? = nil
+    var update: (installed: String, bundled: String)? = nil
 
     var body: some View {
         LabeledContent {
             HStack(spacing: 8) {
-                installationStatus
-                Button(driver == .wifi ? bilingual("驱动替换…", "Replace Driver…")
+                if let update {
+                    Text("\(update.installed) → \(update.bundled)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                } else {
+                    installationStatus
+                }
+                Button(update != nil ? bilingual("更新…", "Update…")
+                       : driver == .wifi ? bilingual("驱动替换…", "Replace Driver…")
                        : installed == true || loadedDrivers.contains(driver) ? bilingual("重新安装…", "Reinstall…") : bilingual("安装 Kext…", "Install Kext…"),
                        systemImage: driver == .wifi ? "arrow.left.arrow.right" : "arrow.down.to.line", action: install)
                 .buttonStyle(.bordered)
                 .disabled(!installEnabled)
                 .fixedSize()
-                .accessibilityLabel(Text(driver == .wifi ? bilingual("替换无线网卡驱动", "Replace wireless driver") : bilingual("安装 \(title)", "Install \(title)")))
+                .accessibilityLabel(Text(update != nil ? bilingual("更新 \(title)", "Update \(title)") : driver == .wifi ? bilingual("替换无线网卡驱动", "Replace wireless driver") : bilingual("安装 \(title)", "Install \(title)")))
             }
         } label: {
             if let rowLabel {
@@ -1555,10 +1621,15 @@ struct DriverConfigurationPage: View {
     @StateObject private var efi = EFIMountModel()
     @State private var checkedLocation: URL?
     @State private var installedDrivers: Set<OpenCoreDriverInstaller.Driver>?
-    @State private var loadedDrivers: Set<OpenCoreDriverInstaller.Driver> = []
+    @State private var loadedDriverVersions: [OpenCoreDriverInstaller.Driver: String] = [:]
+    private var loadedDrivers: Set<OpenCoreDriverInstaller.Driver> { Set(loadedDriverVersions.keys) }
+    private func driverUpdate(_ driver: OpenCoreDriverInstaller.Driver) -> (installed: String, bundled: String)? {
+        OpenCoreDriverInstaller.bundledUpdate(for: driver, at: checkedLocation, loadedVersion: loadedDriverVersions[driver])
+    }
     @State private var loadRefresh = 0
     @State private var ecExpanded = false
     @State private var driverInstallExpanded = false
+    @State private var processorSettingsExpanded = false
     @State private var wifiExpanded = false
     @State private var wifiAdapter: OpenCoreDriverInstaller.WiFiAdapter?
     @State private var compatibleWiFiDrivers: [String] = []
@@ -1581,14 +1652,16 @@ struct DriverConfigurationPage: View {
                 DisclosureGroup(isExpanded: $driverInstallExpanded) {
                     VStack(alignment: .leading, spacing: 12) {
                         DriverInstallHeading(title: "MSI EC Bridge", installed: installedDrivers?.contains(.ec),
-                                             install: { install(.ec) }, rowLabel: "MSI EC Bridge")
+                                             install: { install(.ec) }, rowLabel: "MSI EC Bridge", update: driverUpdate(.ec))
                         if Self.showsHybridDrivers {
                             Divider()
                             DriverInstallHeading(title: "IntelHybridCores", installed: installedDrivers?.contains(.cores),
-                                                 driver: .cores, install: { install(.cores) }, rowLabel: "IntelHybridCores")
+                                                 driver: .cores, install: { install(.cores) }, rowLabel: "IntelHybridCores",
+                                                 update: driverUpdate(.cores))
                             Divider()
                             DriverInstallHeading(title: "HybridPM · XE-PM", installed: installedDrivers?.contains(.power),
-                                                 driver: .power, install: { install(.power) }, rowLabel: "HybridPM · XE-PM")
+                                                 driver: .power, install: { install(.power) }, rowLabel: "HybridPM · XE-PM",
+                                                 update: driverUpdate(.power))
                         }
                     }
                 } label: {
@@ -1612,9 +1685,16 @@ struct DriverConfigurationPage: View {
                 }
                 if Self.showsHybridDrivers {
                     Divider()
-                    HybridPrioritySettings(onApply: model.reportSettingsApplied, refreshRevision: loadRefresh)
-                    Divider()
-                    HybridPMSettings(onApply: model.reportSettingsApplied, refreshRevision: loadRefresh)
+                    DisclosureGroup(isExpanded: $processorSettingsExpanded) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HybridPrioritySettings(onApply: model.reportSettingsApplied, refreshRevision: loadRefresh)
+                            Divider()
+                            HybridPMSettings(onApply: model.reportSettingsApplied, refreshRevision: loadRefresh)
+                        }
+                    } label: {
+                        Text(bilingual("CPU 调度与性能管理", "CPU Scheduling and Performance Management"))
+                            .font(.headline).accessibilityAddTraits(.isHeader)
+                    }
                 }
                 Divider()
                 NullMothDriverSettings(configURL: wifiConfigURL, revision: wifiConfigRevision)
@@ -1666,8 +1746,8 @@ struct DriverConfigurationPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: loadRefresh) {
-            let result = await Task.detached(priority: .utility) { OpenCoreDriverInstaller.loadedDrivers() }.value
-            if !Task.isCancelled { loadedDrivers = result ?? [] }
+            let result = await Task.detached(priority: .utility) { OpenCoreDriverInstaller.loadedDriverVersions() }.value
+            if !Task.isCancelled { loadedDriverVersions = result }
             let adapter = await Task.detached(priority: .utility) { OpenCoreDriverInstaller.detectWiFiAdapter() }.value
             guard !Task.isCancelled else { return }
             wifiAdapter = adapter

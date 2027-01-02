@@ -113,7 +113,7 @@ struct ForbiddenWiFiSettings<DriverDetails: View>: View {
                 }
             }
             }
-            if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+            if !message.isEmpty { Text(translated(message)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
             if !options.isEmpty {
                 Button(chinese ? "保存到所选 EFI" : "Save to selected EFI", systemImage: "square.and.arrow.down") { save() }
                     .buttonStyle(.borderedProminent)

@@ -74,24 +74,21 @@ struct HybridPrioritySettings: View {
     @State private var batteryPL1 = "0"
     @State private var acPL1 = "msr"
     @State private var watts = 55
-    @State private var expanded = false
     private var active: Bool { HybridSysctl.schedulerActive(status) }
     private var strict: Bool { status.split(separator: " ").contains("strict-ok") }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
         VStack(alignment: .leading, spacing: 12) {
+            Text(bilingual("CPU 调度", "CPU Scheduling")).font(.subheadline.bold())
+                .accessibilityAddTraits(.isHeader)
             schedulingControls
             if !message.isEmpty {
-                Text(message).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(translated(message)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             advancedControls
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: choice.automatic)
         .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Text("IntelHybridCores").font(.headline).accessibilityAddTraits(.isHeader)
-        }
         .onAppear { refresh() }
         .onChange(of: refreshRevision) { _, _ in refresh() }
         .onChange(of: choice) { _, selected in applyScheduling(selected) }
@@ -181,6 +178,9 @@ struct HybridPrioritySettings: View {
         .padding(.leading, 16)
         if !status.isEmpty {
             DisclosureGroup {
+                if let count = try? HybridSysctl.integer("hw.perflevel2.physicalcpu"), count > 0 {
+                    LabeledContent(bilingual("低功耗核心（LP-E）", "Low-Power Cores (LP-E)"), value: "\(count)")
+                }
                 Text(status).font(.caption.monospaced()).textSelection(.enabled)
             } label: {
                 Text(bilingual("驱动诊断", "Driver Diagnostics")).font(.subheadline)

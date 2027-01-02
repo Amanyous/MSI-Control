@@ -93,12 +93,26 @@ struct RunLightingModelChecks {
         print("PASS lighting advances while the UI actor is blocked")
 
         let beforeModeChange = await backend.count()
+        let appliedKey = "keyboardLighting.lastApplied.v1"
+        let beforeDraftEdits = defaults.data(forKey: appliedKey)
+        let startsBeforeDraftEdits = await backend.fullFrames()
         controlled.configuration.effect = .wave
-        try await waitUntil { controlled.isAnimating && !controlled.isBusy }
+        controlled.configuration.period = 8
+        controlled.configuration.brightness = 2
+        controlled.setColor(custom)
         try await waitUntil { await backend.count() > beforeModeChange + 3 }
+        let startsAfterDraftEdits = await backend.fullFrames()
+        precondition(controlled.isAnimating && !controlled.isBusy)
+        precondition(startsAfterDraftEdits == startsBeforeDraftEdits)
+        precondition(defaults.data(forKey: appliedKey) == beforeDraftEdits)
+        precondition(controlled.status.contains("参数已修改"))
+        controlled.apply()
+        try await waitUntil { controlled.isAnimating && !controlled.isBusy }
+        let appliedDraft = LightingConfiguration.restore(from: defaults.data(forKey: appliedKey))
+        precondition(appliedDraft == controlled.configuration)
         let modeConcurrency = await backend.maximumConcurrent()
         precondition(modeConcurrency == 1)
-        print("PASS changing a running effect continues playback without overlapping writes or another Apply")
+        print("PASS draft edits keep the applied animation running until Apply")
 
         controlled.stopAnimation()
         try await Task.sleep(for: .milliseconds(300))
@@ -136,27 +150,23 @@ struct RunLightingModelChecks {
         controlled.configuration.effect = .roulette
         controlled.apply()
         try await waitUntil { controlled.isAnimating && !controlled.isBusy }
-        controlled.configuration.period = 8
-        try await Task.sleep(for: .milliseconds(300))
-        precondition(!controlled.isAnimating && !controlled.isBusy)
+        controlled.configuration.period = 6
+        precondition(controlled.isAnimating && !controlled.isBusy)
         let editedCount = await backend.count()
-        try await Task.sleep(for: .milliseconds(200))
-        let afterEdit = await backend.count()
-        precondition(editedCount == afterEdit && controlled.status.contains("参数已修改"))
-        print("PASS editing parameters stops subsequent frames and leaves a stable pending state")
+        try await waitUntil { await backend.count() > editedCount }
+        precondition(controlled.status.contains("参数已修改"))
+        print("PASS editing the period leaves a stable pending state without stopping playback")
 
         controlled.configuration.effect = .breathing
         controlled.apply()
         try await waitUntil { controlled.isAnimating && !controlled.isBusy }
-        controlled.setColor(custom)
-        try await Task.sleep(for: .milliseconds(100))
+        controlled.setColor(.defaultColor)
         let afterColorEdit = await backend.count()
-        try await Task.sleep(for: .milliseconds(100))
-        let afterColorWait = await backend.count()
-        precondition(!controlled.isAnimating && !controlled.isBusy && afterColorEdit == afterColorWait)
-        precondition(controlled.configuration.colors.allSatisfy { $0 == custom })
+        try await waitUntil { await backend.count() > afterColorEdit }
+        precondition(controlled.isAnimating && !controlled.isBusy)
+        precondition(controlled.configuration.colors.allSatisfy { $0 == .defaultColor })
         precondition(controlled.status.contains("参数已修改"))
-        print("PASS selecting a custom color pauses animation and waits for Apply")
+        print("PASS selecting a custom color keeps playback running and waits for Apply")
 
         controlled.configuration.effect = .breathing
         await backend.failNext()
@@ -209,7 +219,6 @@ struct RunLightingModelChecks {
         let afterSlowStop = await slowBackend.count()
         precondition(slowCount == afterSlowStop)
         print("PASS a slow transport never queues overlapping frames and stops without backlog")
-        let appliedKey = "keyboardLighting.lastApplied.v1"
         let snapshot = defaults.data(forKey: appliedKey)!
         let applied = try JSONDecoder().decode(LightingConfiguration.self, from: snapshot)
         let startupBackend = FakeKeyboardBackend()
@@ -307,6 +316,7 @@ private actor FakeKeyboardBackend {
     func maximumConcurrent() -> Int { maximum }
     func startTimes() -> [Double] { starts }
     func incrementalFrames() -> Int { incremental }
+    func fullFrames() -> Int { starts.count - incremental }
     func failNext() { nextFails = true }
     func holdNextFrame() { holdNext = true }
     func isHolding() -> Bool { heldFrame != nil }

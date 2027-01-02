@@ -4,6 +4,12 @@ import SwiftUI
 
 @MainActor
 final class SoftwareUpdate: ObservableObject {
+    enum Status {
+        case upToDate
+        case verifying
+        case failed(String)
+    }
+
     static let shared = SoftwareUpdate()
     private let source = WiFiDriverDownload.Source(repo: "Amanyous/MSI-Control", prefix: "MSI-Control-")
     @Published var automatic = UserDefaults.standard.bool(forKey: "softwareUpdate.automatic") {
@@ -12,7 +18,7 @@ final class SoftwareUpdate: ObservableObject {
             if automatic { check(quiet: true) }
         }
     }
-    @Published private(set) var status = ""
+    @Published private(set) var status: Status?
     @Published private(set) var candidate: WiFiDriverDownload.Release.Asset?
     @Published private(set) var version = ""
     @Published private(set) var progress: Double?
@@ -47,7 +53,7 @@ final class SoftwareUpdate: ObservableObject {
     func check(quiet: Bool = false) {
         guard !busy, !ready else { return }
         busy = true
-        status = ""
+        status = nil
         candidate = nil
         Task {
             defer { busy = false }
@@ -64,7 +70,7 @@ final class SoftwareUpdate: ObservableObject {
                       let build = tag.components(separatedBy: "-build").last.flatMap(Int.init),
                       let current = Self.build(Bundle.main) else { throw URLError(.cannotParseResponse) }
                 guard build > current else {
-                    if !quiet { status = bilingual("已是最新版本", "Up to Date") }
+                    if !quiet { status = .upToDate }
                     return
                 }
                 guard let asset = release.assets.first(where: {
@@ -76,7 +82,7 @@ final class SoftwareUpdate: ObservableObject {
                 candidate = asset
                 version = String(tag.dropFirst().components(separatedBy: "-build")[0])
                 if automatic { await fetch(asset) }
-            } catch { status = error.localizedDescription }
+            } catch { status = .failed(error.localizedDescription) }
         }
     }
 
@@ -92,7 +98,7 @@ final class SoftwareUpdate: ObservableObject {
     private func fetch(_ asset: WiFiDriverDownload.Release.Asset) async {
         let id = UUID()
         transfer = id
-        status = ""
+        status = nil
         progress = 0
         speed = 0
         let work = cache.appendingPathComponent(id.uuidString, isDirectory: true)
@@ -106,7 +112,7 @@ final class SoftwareUpdate: ObservableObject {
             try await WiFiDriverDownload.download(asset, into: work, processing: {
                 self.transfer = nil
                 self.progress = nil
-                self.status = bilingual("正在验证更新…", "Verifying Update…")
+                self.status = .verifying
             }) { [weak self] fraction, rate in
                 Task { @MainActor in
                     guard let self, self.transfer == id else { return }
@@ -126,8 +132,8 @@ final class SoftwareUpdate: ObservableObject {
             try FileManager.default.moveItem(at: app, to: destination)
             staged = destination
             ready = true
-            status = ""
-        } catch { status = error.localizedDescription }
+            status = nil
+        } catch { status = .failed(error.localizedDescription) }
     }
 
     private static func build(_ bundle: Bundle) -> Int? {
@@ -171,26 +177,31 @@ final class SoftwareUpdate: ObservableObject {
                 try? fm.removeItem(at: work)
                 throw error
             }
-        } catch { status = error.localizedDescription }
+        } catch { status = .failed(error.localizedDescription) }
     }
 
     func installationFailed(_ error: Error) {
         busy = false
-        status = error.localizedDescription
+        status = .failed(error.localizedDescription)
     }
 }
 
 struct SoftwareUpdateSettings: View {
     @ObservedObject private var updater = SoftwareUpdate.shared
+    let language: AppLanguage
+
+    private func localized(_ chinese: String, _ english: String) -> String {
+        language == .chinese ? chinese : english
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(bilingual("软件更新", "Software Update")).font(.headline)
-            LabeledContent(bilingual("自动获取并下载更新", "Automatically Check and Download")) {
-                Toggle(bilingual("自动获取并下载更新", "Automatically Check and Download"), isOn: $updater.automatic)
+            Text(localized("软件更新", "Software Update")).font(.headline)
+            LabeledContent(localized("自动获取并下载更新", "Automatically Check and Download")) {
+                Toggle(localized("自动获取并下载更新", "Automatically Check and Download"), isOn: $updater.automatic)
                     .labelsHidden().toggleStyle(.switch)
             }
-            LabeledContent(bilingual("当前版本", "Current Version"),
+            LabeledContent(localized("当前版本", "Current Version"),
                            value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
             if let progress = updater.progress, let asset = updater.candidate {
                 ProgressView(value: progress)
@@ -200,21 +211,30 @@ struct SoftwareUpdateSettings: View {
                 Text("\(current) / \(total) · \(speed)/s · \(progress.formatted(.percent.precision(.fractionLength(0))))")
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary)
             } else if updater.ready {
-                LabeledContent(bilingual("已下载 \(updater.version)", "Downloaded \(updater.version)")) {
-                    Button(bilingual("安装", "Install")) { updater.install() }.buttonStyle(.borderedProminent)
+                LabeledContent(localized("已下载 \(updater.version)", "Downloaded \(updater.version)")) {
+                    Button(localized("安装", "Install")) { updater.install() }.buttonStyle(.borderedProminent)
                         .disabled(updater.busy)
                 }
             } else if updater.busy {
                 ProgressView().controlSize(.small)
             } else if updater.candidate != nil {
-                LabeledContent(bilingual("可用版本 \(updater.version)", "Available Version \(updater.version)")) {
-                    Button(bilingual("下载", "Download")) { updater.download() }
+                LabeledContent(localized("可用版本 \(updater.version)", "Available Version \(updater.version)")) {
+                    Button(localized("下载", "Download")) { updater.download() }
                 }
             } else {
-                Button(bilingual("检查更新", "Check for Updates")) { updater.check() }
+                Button(localized("检查更新", "Check for Updates")) { updater.check() }
             }
-            if !updater.status.isEmpty {
-                Text(updater.status).font(.caption).foregroundStyle(.secondary)
+            if let status = updater.status {
+                Group {
+                    switch status {
+                    case .upToDate:
+                        Text(localized("已是最新版本", "Up to Date"))
+                    case .verifying:
+                        Text(localized("正在验证更新…", "Verifying Update…"))
+                    case .failed(let detail):
+                        Text(localized("软件更新失败", "Software Update Failed")).help(detail)
+                    }
+                }.font(.caption).foregroundStyle(.secondary)
             }
         }
     }

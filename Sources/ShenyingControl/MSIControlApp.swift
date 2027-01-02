@@ -68,6 +68,7 @@ struct MSIControlApp: App {
 final class ControlAppDelegate: NSObject, NSApplicationDelegate {
     static var terminating = false
     static var powerChangeInProgress = false
+    static var fanCalibrationInProgress = false
     static var pendingUpdate: (incoming: URL, target: URL, work: URL)?
     private var relaunchURL: URL?
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -88,11 +89,11 @@ final class ControlAppDelegate: NSObject, NSApplicationDelegate {
         Self.terminating = true
         Task { @MainActor in
             do {
-                for _ in 0..<150 where Self.powerChangeInProgress {
+                for _ in 0..<300 where Self.powerChangeInProgress || Self.fanCalibrationInProgress {
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                guard !Self.powerChangeInProgress else {
-                    throw ECError.unavailable("档位切换尚未结束，请稍后再退出")
+                guard !Self.powerChangeInProgress, !Self.fanCalibrationInProgress else {
+                    throw ECError.unavailable("档位切换或风扇校准尚未结束，请稍后再退出")
                 }
                 try await Task.detached {
                     let bridge = try ECBridgeConnection()
@@ -123,8 +124,9 @@ final class ControlAppDelegate: NSObject, NSApplicationDelegate {
                     return
                 }
                 let failure = NSAlert()
-                failure.messageText = "未能确认恢复，已取消退出"
-                failure.informativeText = error.localizedDescription
+                failure.messageText = t("未能确认恢复，已取消退出")
+                failure.informativeText = translated(error.localizedDescription)
+                failure.addButton(withTitle: t("ok"))
                 failure.runModal()
                 sender.reply(toApplicationShouldTerminate: false)
             }
@@ -206,15 +208,15 @@ enum PerformanceMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum FanPreset: CaseIterable {
+enum FanPreset: String, CaseIterable {
     case silent, balanced, performance, custom
 
-    var title: String {
+    @MainActor var title: String {
         switch self {
-        case .silent: "静音"
-        case .balanced: "均衡"
-        case .performance: "性能"
-        case .custom: "自定义"
+        case .silent: bilingual("静音", "Silent")
+        case .balanced: bilingual("均衡", "Balanced")
+        case .performance: bilingual("性能", "Performance")
+        case .custom: bilingual("自定义", "Custom")
         }
     }
     var speeds: [Double]? {
@@ -237,6 +239,7 @@ struct CurvePoint: Identifiable, Equatable {
 final class MSIControlModel: ObservableObject {
     private let audioMuteIndicators = AudioMuteIndicatorSync()
     @Published private(set) var successfulSettingsApplyCount = 0
+    @Published private(set) var successfulFanPresetSaveCount = 0
 
     func reportSettingsApplied() {
         successfulSettingsApplyCount += 1
@@ -258,11 +261,11 @@ final class MSIControlModel: ObservableObject {
         let report = """
         MSI Control \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
         \(t("system")): \(ProcessInfo.processInfo.operatingSystemVersionString)
-        \(t("EC 驱动")): \(t(monitor.ecStatus))
+        \(t("ecDriver")): \(translated(monitor.ecStatus))
         \(t("ec_identity")): \(t(monitor.ecIdentity))
         OpenCore: \(monitor.openCoreVersion ?? "—")
-        \(t("performance_mode")): \(t(performanceStatus))
-        \(t("风扇控制")): \(t(fanModeStatus))
+        \(t("performance_mode")): \(translated(performanceStatus))
+        \(AppSection.fan.title): \(translated(fanModeStatus))
         """
         do {
             try report.write(to: url, atomically: true, encoding: .utf8)
@@ -342,20 +345,20 @@ final class MSIControlModel: ObservableObject {
     @Published var gpuCurvePoints: [CurvePoint] = []
     @Published var selectedCurveFan = 0
     @Published var fixedFanSpeed = false
-    @Published private var fanPresets: [FanPreset] = [.custom, .custom]
-    private var isApplyingPreset = false
+    @Published private var fanPresets: [FanPreset] = [.balanced, .balanced]
     private var pendingPreset: FanPreset?
     var currentPreset: FanPreset { fanPresets[selectedCurveFan] }
     var presetsEnabled: Bool { selectedFanMode == .advanced && loadedFanMode == .advanced }
-    func markFanCustom() {
-        guard !isApplyingPreset else { return }
-        fanPresets[selectedCurveFan] = .custom
-        curveDirty = true
+    private func savedFanCurveKey(fan: Int, preset: FanPreset) -> String {
+        "mcontrol.savedFanCurve.\(fan).\(preset.rawValue)"
+    }
+    func saveFanCurvePreset() {
+        guard presetsEnabled, !fanModeBusy, !fixedFanSpeed, currentPreset != .custom else { return }
+        applyCurve(savePreset: true)
     }
     func setFanAdjustmentMode(_ fixed: Bool) {
         guard fixedFanSpeed != fixed else { return }
         fixedFanSpeed = fixed
-        markFanCustom()
         if fixed { setFixedSpeed(editableCurve.first?.speed ?? 40) }
     }
     @Published private var zeroRPMEnabled = [false, false]
@@ -363,8 +366,6 @@ final class MSIControlModel: ObservableObject {
         get { selectedCurveFan == 0 ? curvePoints : gpuCurvePoints }
         set {
             if selectedCurveFan == 0 { curvePoints = newValue } else { gpuCurvePoints = newValue }
-            curveDirty = true
-            markFanCustom()
         }
     }
     var zeroRPM: Bool {
@@ -386,34 +387,111 @@ final class MSIControlModel: ObservableObject {
             return point
         }
     }
-    func setFanPreset(_ preset: FanPreset) {
+    func setFanPreset(_ preset: FanPreset, useSaved: Bool = true) {
+        if useSaved && preset == currentPreset { return }
         if selectedFanMode != .advanced {
             pendingPreset = preset
             applyFanMode(.advanced)
             return
         }
-        guard preset != .custom else {
-            fanPresets[selectedCurveFan] = .custom
-            return
+        guard let defaults = preset.speeds, editableCurve.count == defaults.count else { return }
+        var speeds = defaults
+        if useSaved,
+           let data = UserDefaults.standard.data(forKey: savedFanCurveKey(fan: selectedCurveFan, preset: preset)),
+           let saved = try? JSONDecoder().decode(ECFanCurve.self, from: data),
+           saved.isValid, saved.temperatures.map(Double.init) == editableCurve.map(\.temperature),
+           saved.speeds.allSatisfy({ $0 <= 100 }) {
+            speeds = saved.speeds.map(Double.init)
         }
-        guard let speeds = preset.speeds, editableCurve.count == speeds.count else { return }
-        isApplyingPreset = true
-        defer { isApplyingPreset = false }
-        zeroRPMEnabled[selectedCurveFan] = false
         editableCurve = editableCurve.enumerated().map { offset, point in
             var point = point
             point.speed = speeds[offset]
             return point
         }
+        zeroRPMEnabled[selectedCurveFan] = editableCurve.contains { $0.temperature < 45 && $0.speed == 0 }
         fixedFanSpeed = false
         fanPresets[selectedCurveFan] = preset
     }
     @Published private(set) var coolerBoost = false
+    @Published private(set) var fanCalibrationRunning = false
+    @Published private(set) var fanMaximumRPM = [0.0, 0.0]
+    var selectedFanMaximumRPM: Double { fanMaximumRPM[selectedCurveFan] }
+
+    func calibrateFanSpeed() {
+        guard !fanModeBusy, !performanceBusy, !ControlAppDelegate.terminating, loadedFanMode == .advanced else { return }
+        fanModeBusy = true
+        fanCalibrationRunning = true
+        ControlAppDelegate.fanCalibrationInProgress = true
+        fanModeStatus = bilingual("正在校准，风扇将短暂全速运行…", "Calibrating at full fan speed…")
+        Task { @MainActor in
+            defer {
+                fanModeBusy = false
+                fanCalibrationRunning = false
+                ControlAppDelegate.fanCalibrationInProgress = false
+            }
+            var restoreBoost = false
+            var samples: [[Double]] = [[], []]
+            var failure: String?
+            var firmware: String?
+            do {
+                let state = try await Task.detached { try ECFanAdministrator.read() }.value
+                firmware = state.0
+                guard state.1 == ECFanMode.advanced.rawValueByte else {
+                    throw ECError.unavailable("请先启用手动风扇模式")
+                }
+                coolerBoost = state.2 & 0x80 != 0
+                if !coolerBoost {
+                    restoreBoost = true
+                    _ = try await Task.detached { try ECFanAdministrator.applyBoost(true) }.value
+                    coolerBoost = true
+                }
+                try await Task.sleep(for: .seconds(8))
+                var lastSample = monitor.sensors.timestamp
+                for _ in 0..<8 {
+                    try await Task.sleep(for: .seconds(1))
+                    let snapshot = monitor.sensors
+                    guard snapshot.timestamp > lastSample else { continue }
+                    lastSample = snapshot.timestamp
+                    for (fan, reading) in [snapshot.fan, snapshot.fan2].enumerated() {
+                        if let rpm = reading.value, (500...12000).contains(rpm) {
+                            samples[fan].append(rpm)
+                        }
+                    }
+                }
+            } catch { failure = error.localizedDescription }
+            if restoreBoost {
+                do {
+                    _ = try await Task.detached { try ECFanAdministrator.applyBoost(false) }.value
+                    coolerBoost = false
+                } catch {
+                    fanModeStatus = bilingual("无法确认强冷已关闭，请检查强冷开关。", "Could not verify Cooler Boost was restored. Check the switch.")
+                    return
+                }
+            }
+            if let failure { fanModeStatus = failure; return }
+            let measured = samples.map { values -> Double in
+                let recent = Array(values.suffix(3))
+                guard recent.count == 3, let high = recent.max(), let low = recent.min(),
+                      high - low <= high * 0.08 else { return 0 }
+                return high
+            }
+            for fan in measured.indices where measured[fan] > 0 { fanMaximumRPM[fan] = measured[fan] }
+            if let firmware {
+                UserDefaults.standard.set(fanMaximumRPM, forKey: "fanMaximumRPM.\(firmware)")
+            }
+            fanModeStatus = measured.allSatisfy { $0 > 0 }
+                ? bilingual("风扇校准完成", "Fan calibration complete")
+                : bilingual("部分风扇未取得稳定转速，请检查读数并重试。", "Some fans did not return stable readings. Check readings and retry.")
+        }
+    }
     private var loadedCurves: [ECFanCurve?] = [nil, nil]
     private var loadedMode: UInt8?
     var loadedFanMode: ECFanMode? { loadedMode.flatMap(ECFanMode.init(rawValueByte:)) }
     @Published var curveApplied = false
-    @Published var curveDirty = false
+    var curveDirty: Bool {
+        guard let loaded = loadedCurves[selectedCurveFan] else { return false }
+        return editableCurve.map(\.speed) != loaded.speeds.map { Double(min(100, $0)) }
+    }
     @Published var lastAction = "系统已就绪"
     @Published var selectedFanMode: ECFanMode = .automatic
     @Published private(set) var fanModeStatus = "正在读取 EC 风扇状态…"
@@ -423,19 +501,21 @@ final class MSIControlModel: ObservableObject {
     let monitor = SystemMonitor()
     let battery = BatteryModel()
     let lighting = KeyboardLightingModel()
-    func applyCurve() {
+    func applyCurve(savePreset: Bool = false) {
         guard !fanModeBusy, selectedFanMode == .advanced, loadedMode == ECFanMode.advanced.rawValueByte,
               let expected = loadedCurves[selectedCurveFan], let mode = loadedMode else {
             fanModeStatus = "请先读取 EC 曲线"
             return
         }
         let fan = selectedCurveFan
+        let preset = currentPreset
         let points = fan == 0 ? curvePoints : gpuCurvePoints
         guard points.allSatisfy({ $0.speed.isFinite && (0...100).contains($0.speed) }) else {
             fanModeStatus = "曲线百分比必须在 0–100% 之间"
             return
         }
-        let speeds = points.map { UInt8(clamping: Int($0.speed)) }
+        // Older curves can contain zero-RPM nodes; the driver rejects writes below 20%.
+        let speeds = points.map { UInt8(max(20, $0.speed.rounded())) }
         guard ECFanCurve(temperatures: expected.temperatures, speeds: speeds).isValid else {
             fanModeStatus = "曲线节点无效"
             return
@@ -447,16 +527,38 @@ final class MSIControlModel: ObservableObject {
             do {
                 let receipt = try await Task.detached { try ECFanAdministrator.applyCurve(fan: fan, expected: expected, speeds: speeds, mode: mode) }.value
                 self.loadedCurves[fan] = ECFanCurve(temperatures: expected.temperatures, speeds: receipt.speeds)
+                let appliedPoints = zip(points, receipt.speeds).map { point, speed in
+                    CurvePoint(id: point.id, temperature: point.temperature, speed: Double(speed))
+                }
+                if fan == 0 { self.curvePoints = appliedPoints } else { self.gpuCurvePoints = appliedPoints }
+                self.zeroRPMEnabled[fan] = false
                 self.loadedMode = receipt.mode
                 self.selectedFanMode = .advanced
                 self.curveApplied = true
-                self.curveDirty = false
-                self.fanModeStatus = "风扇 \(fan + 1) 曲线及高级模式读回通过"
-                self.successfulSettingsApplyCount += 1
+                UserDefaults.standard.set(preset.rawValue, forKey: "mcontrol.activeFanPreset.\(fan)")
+                if savePreset, let curve = self.loadedCurves[fan], let data = try? JSONEncoder().encode(curve) {
+                    UserDefaults.standard.set(data, forKey: self.savedFanCurveKey(fan: fan, preset: preset))
+                }
+                self.fanModeStatus = savePreset ? "" : bilingual("曲线已应用", "Curve applied")
+                if savePreset {
+                    self.successfulFanPresetSaveCount += 1
+                } else {
+                    self.successfulSettingsApplyCount += 1
+                }
             } catch {
-                self.loadedCurves = [nil, nil]
                 self.curveApplied = false
-                self.loadedMode = nil
+                let refresh = Task.detached { try ECFanAdministrator.read() }
+                if let state = try? await refresh.value {
+                    self.loadedMode = state.1
+                    self.coolerBoost = state.2 & 0x80 != 0
+                    self.loadedCurves = [state.3, state.4]
+                    if let current = ECFanMode(rawValueByte: state.1) {
+                        self.selectedFanMode = current
+                    }
+                } else {
+                    self.loadedCurves = [nil, nil]
+                    self.loadedMode = nil
+                }
                 self.fanModeStatus = error.localizedDescription
             }
             self.lastAction = self.fanModeStatus
@@ -470,6 +572,10 @@ final class MSIControlModel: ObservableObject {
             defer { self.fanModeBusy = false }
             do {
                 let state = try await Task.detached { try ECFanAdministrator.read() }.value
+                let stored = UserDefaults.standard.array(forKey: "fanMaximumRPM.\(state.0)") as? [Double]
+                fanMaximumRPM = stored.flatMap { values in
+                    values.count == 2 && values.allSatisfy { $0 == 0 || (500...12000).contains($0) } ? values : nil
+                } ?? [0, 0]
                 self.loadedMode = state.1
                 self.coolerBoost = state.2 & 0x80 != 0
                 self.loadedCurves = [state.3, state.4]
@@ -488,11 +594,14 @@ final class MSIControlModel: ObservableObject {
                 }
                 self.fanModeStatus = ""
                 self.fixedFanSpeed = false
-                self.fanPresets = [.custom, .custom]
+                self.fanPresets = (0..<2).map { fan in
+                    let saved = UserDefaults.standard.string(forKey: "mcontrol.activeFanPreset.\(fan)")
+                        .flatMap(FanPreset.init(rawValue:))
+                    return saved == .custom ? .balanced : saved ?? .balanced
+                }
                 self.zeroRPMEnabled = [self.curvePoints, self.gpuCurvePoints].map {
                     $0.contains { $0.temperature < 45 && $0.speed == 0 }
                 }
-                self.curveDirty = false
             } catch {
                 self.loadedCurves = [nil, nil]
                 self.loadedMode = nil
@@ -510,7 +619,7 @@ final class MSIControlModel: ObservableObject {
             do {
                 let receipt = try await Task.detached { try ECFanAdministrator.applyBoost(enabled) }.value
                 self.coolerBoost = receipt.after & 0x80 != 0
-                self.fanModeStatus = "强冷\(self.coolerBoost ? "已开启" : "已关闭") · EC 读回通过"
+                self.fanModeStatus = ""
                 OSDManager.shared.show(symbol: "fanblades.fill", title: t("cooler_boost"),
                                        detail: t(self.coolerBoost ? "osdOn" : "osdOff"), state: self.coolerBoost)
                 self.successfulSettingsApplyCount += 1
@@ -521,11 +630,8 @@ final class MSIControlModel: ObservableObject {
     func applyFanMode(_ mode: ECFanMode) {
         guard !fanModeBusy, mode != .silent, let loadedMode else { return }
         guard loadedMode != mode.rawValueByte else { return }
-        if mode != .advanced {
-            fanPresets = [.custom, .custom]
-        }
         fanModeBusy = true
-        fanModeStatus = "正在读取 D4 并校验风扇模式…"
+        fanModeStatus = ""
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.fanModeBusy = false; self.pendingPreset = nil }
@@ -538,8 +644,8 @@ final class MSIControlModel: ObservableObject {
                     self.setFanPreset(pending)
                 }
                 self.curveApplied = false
-                self.fanModeStatus = "EC 风扇模式 \(receipt.mode.rawValue) · D4 读回校验通过"
-                OSDManager.shared.show(icon: "fanblades.fill", text: mode.rawValue)
+                self.fanModeStatus = ""
+                OSDManager.shared.show(icon: "fanblades.fill", text: fanModeTitle(mode))
                 self.successfulSettingsApplyCount += 1
                 self.lastAction = self.fanModeStatus
             } catch {
@@ -588,7 +694,7 @@ final class MSIControlModel: ObservableObject {
     }
     func restorePower() { performPowerChange(nil) }
     private func performPowerChange(_ mode: PerformanceMode?, automatic: Bool = false, savedEco: Bool? = nil) {
-        guard !performanceBusy, !ControlAppDelegate.terminating, let expected = powerControlState,
+        guard !fanCalibrationRunning, !performanceBusy, !ControlAppDelegate.terminating, let expected = powerControlState,
               mode == nil ? canRestorePower : powerControlAvailable else { return }
         startupPowerAttempted = true
         if mode == .extreme && !BatteryStatus.readSystem().externalPower {
@@ -620,7 +726,7 @@ final class MSIControlModel: ObservableObject {
                     UserDefaults.standard.set(self.ecoPreference, forKey: "mcontrol.energySavingEC")
                 } else {
                     OSDManager.shared.show(icon: mode?.symbol ?? "arrow.uturn.backward",
-                                           text: mode?.title ?? "已恢复原始设置")
+                                           text: mode?.title ?? t("已恢复原始设置"))
                 }
                 self.performanceStatus = self.describePower(receipt)
                 if let preset, (try? HybridSysctl.integer("debug.hybridpm.route")) == 1 {
@@ -747,11 +853,13 @@ final class SystemMonitor: ObservableObject {
     }
     var diskSummary: String {
         guard let diskInfo else { return "—" }
-        return "已用 \(Self.gigabytes(UInt64(diskInfo.usedBytes))) / \(Self.gigabytes(UInt64(diskInfo.totalBytes)))"
+        let capacity = "\(Self.gigabytes(UInt64(diskInfo.usedBytes))) / \(Self.gigabytes(UInt64(diskInfo.totalBytes)))"
+        return bilingual("已用 \(capacity)", "Used \(capacity)")
     }
     var uptimeSummary: String {
         let totalMinutes = Int(systemUptime / 60)
-        return "\(totalMinutes / 60)小时 \(totalMinutes % 60)分"
+        return bilingual("\(totalMinutes / 60)小时 \(totalMinutes % 60)分",
+                         "\(totalMinutes / 60)h \(totalMinutes % 60)m")
     }
     @Published private(set) var sensors = SensorSnapshot.pending
     private let sensorSampler = SensorSampler()
@@ -801,7 +909,7 @@ final class SystemMonitor: ObservableObject {
                         ? nil : "全核采样需要 MSIECBridge 0.4.9，请更新硬盘 EFI 并重启"
                 } catch {
                     counters = []
-                    issue = String(describing: error)
+                    issue = error.localizedDescription
                 }
                 guard !Task.isCancelled else { return }
                 await self?.recordFrequency(counters, issue: issue, at: ProcessInfo.processInfo.systemUptime)
@@ -826,7 +934,7 @@ final class SystemMonitor: ObservableObject {
                             ECFanReading.decode(high: raw[2], low: raw[3], address: "CA:CB")
                         )
                     } catch {
-                        let missing = SensorReading(value: nil, source: nil, issue: String(describing: error))
+                        let missing = SensorReading(value: nil, source: nil, issue: error.localizedDescription)
                         return (missing, missing)
                     }
                 }.value
@@ -1059,7 +1167,7 @@ struct RootView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             if !model.powerServiceReady {
-                                Text(model.powerAuthorizationError ?? t("powerAuthorizationContext"))
+                                Text(model.powerAuthorizationError.map { translated($0) } ?? t("powerAuthorizationContext"))
                                     .font(.caption).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }

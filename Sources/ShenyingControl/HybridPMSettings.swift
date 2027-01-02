@@ -13,23 +13,19 @@ struct HybridPMSettings: View {
     @State private var message = ""
     @State private var diagnostics = ""
     @State private var presetsSaved = false
-    @State private var expanded = false
-
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
         VStack(alignment: .leading, spacing: 12) {
+            Text(bilingual("性能管理", "Performance Management")).font(.subheadline.bold())
+                .accessibilityAddTraits(.isHeader)
             powerControls
             presets
             driverDiagnostics
             if !message.isEmpty {
-                Text(message).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(translated(message)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .labeledContentStyle(DriverControlRowStyle())
-        } label: {
-            Text("HybridPM · XE-PM").font(.headline).accessibilityAddTraits(.isHeader)
-        }
         .onAppear {
             refresh()
             draftEPP = PerformanceEPPPresets.parse(savedEPP) ?? PerformanceEPPPresets.defaults

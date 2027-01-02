@@ -3,7 +3,6 @@ import SwiftUI
 
 struct BatteryPage: View {
     @ObservedObject var battery: BatteryModel
-    @State private var showingEC = false
     @State private var customLimit = false
 
     var body: some View {
@@ -60,34 +59,6 @@ struct BatteryPage: View {
                 }
                 Text(t("batteryLimitHint")).font(.caption).foregroundStyle(.secondary)
                 Text(translated(battery.status)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Divider()
-            VStack(alignment: .leading, spacing: 12) {
-                Text(t("ecDriverFirmware")).font(.headline)
-                valueRow(t("ecDriverFirmware"), translated(battery.firmwareDescription))
-                Text(translated(battery.capabilityDescription)).font(.caption).foregroundStyle(.secondary)
-                DisclosureGroup(t("ecRegisterAdvanced"), isExpanded: $showingEC) {
-                  VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center, spacing: 10) {
-                        Text(t("address"))
-                        TextField(t("address"), text: $battery.addressText).textFieldStyle(.roundedBorder)
-                            .font(.body.monospaced()).frame(width: 80)
-                            .accessibilityLabel(t("ec_hexadecimal_address_00_to_ff"))
-                        Button(t("readByte")) { Task { await battery.readRegister() } }.buttonStyle(.bordered)
-                        Text(t("value"))
-                        TextField(t("value"), text: $battery.valueText).textFieldStyle(.roundedBorder)
-                            .font(.body.monospaced()).frame(width: 80)
-                            .accessibilityLabel(t("ec_hexadecimal_byte_value"))
-                        Button(t("writeVerify")) { Task { await battery.writeRegister() } }
-                            .buttonStyle(.bordered).disabled(!battery.canWriteRaw)
-                    }
-                    Text(translated(battery.registerDescription)).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(t("registerHint")).font(.caption).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                  }.padding(.top, 8)
-                }.disabled(battery.isBusy)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
           }

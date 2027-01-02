@@ -88,7 +88,7 @@ struct ApplicationSettingsPage: View {
                 ECCommonControlsView()
             }
             Divider().padding(.vertical, 8)
-            SoftwareUpdateSettings()
+            SoftwareUpdateSettings(language: localization.resolvedLanguage)
           }
           .labeledContentStyle(SettingsRowStyle())
           .padding(24)

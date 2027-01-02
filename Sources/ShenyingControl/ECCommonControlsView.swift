@@ -105,7 +105,7 @@ struct ECCommonControlsView: View {
             }
             if model.busy { ProgressView().controlSize(.small) }
             if let error = model.error {
-                Text(error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(translated(error)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 Button(chinese ? "重试" : "Retry") {
                     Task { await model.refresh() }
                 }.disabled(model.busy)

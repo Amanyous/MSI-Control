@@ -33,13 +33,16 @@ int main() {
     using namespace CPUPowerPolicy;
     const uint64_t original = (250ULL << 32) | 250 | (1ULL << 15) | (1ULL << 47);
     uint64_t targetValue = 0;
-    for (unsigned mode = 0; mode < 5; ++mode) {
+    for (unsigned mode = 0; mode < 4; ++mode) {
         assert(target(original, original, 0, mode, &targetValue));
         assert((targetValue & 0x7FFF) == watts[mode][0]);
         assert(((targetValue >> 32) & 0x7FFF) == watts[mode][1]);
         assert((targetValue & ~mask) == (original & ~mask));
         assert(restoreOwnedPackage(true, original, targetValue, targetValue) == original);
     }
+    uint64_t extreme = 0;
+    assert(target(original, targetValue, 0, 4, &extreme));
+    assert(extreme == original);
     const uint64_t external = (75ULL << 32) | 50 | (original & ~mask);
     assert(restoreOwnedPackage(true, original, external, targetValue) == external);
     assert(restoreOwnedPackage(false, original, targetValue, targetValue) == targetValue);

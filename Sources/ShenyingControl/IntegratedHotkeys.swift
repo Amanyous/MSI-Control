@@ -159,11 +159,11 @@ final class IntegratedHotkeys: NSObject, ObservableObject, @preconcurrency CBCen
                 }.value
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                 ShortcutOSD.shared.show(symbol: "rectangle.and.hand.point.up.left",
-                    title: "Touchpad", detail: enabled ? "On" : "Off", state: enabled)
+                    title: bilingual("触控板", "Touchpad"), detail: t(enabled ? "osdOn" : "osdOff"), state: enabled)
             } catch {
                 NSLog("MSI touchpad hotkey failed: %@", error.localizedDescription)
                 ShortcutOSD.shared.show(symbol: "exclamationmark.triangle",
-                    title: "Touchpad", detail: "Unable to switch")
+                    title: bilingual("触控板", "Touchpad"), detail: bilingual("无法切换", "Unable to switch"))
             }
         }
     }

@@ -11,15 +11,7 @@ final class KeyboardLightingModel: ObservableObject {
             guard configuration != oldValue, configuration.isValid else { return }
             configurationRevision += 1
             if configuration.effect != .off { lastEnabledEffect = configuration.effect }
-            let resumePlayback = isAnimating && !isBusy && configuration.effect != oldValue.effect
-            if resumePlayback {
-                let settings = configuration
-                start(settings.effect == .off || settings.brightness == 0 ? .turnOff :
-                    .frame(colors: settings.frame(at: 0)), settings: settings)
-            } else {
-            stopAnimation(message: nil)
             status = "参数已修改，点击应用后发送到键盘"
-            }
             if let data = try? JSONEncoder().encode(configuration) { defaults.set(data, forKey: Self.settingsKey) }
         }
     }
@@ -191,6 +183,7 @@ final class KeyboardLightingModel: ObservableObject {
         latestFrameReport = nil
         status = "正在发送灯光设置…"
         let send = sendAction
+        let revision = configurationRevision
         operationTask = Task.detached(priority: .userInitiated) { [weak self] in
             // Cancelling a task cannot interrupt IOHIDDeviceSetReport. Waiting
             // here keeps replacement settings / off behind that full transaction.
@@ -254,7 +247,9 @@ final class KeyboardLightingModel: ObservableObject {
                         self.isBusy = false
                         let name = settings.map { $0.brightness == 0 ? "关闭" : $0.effect.title } ?? initialAction.title
                         self.lastSentDescription = "\(name) · \(result.createdAt.formatted(date: .omitted, time: .standard))"
-                        self.status = animated ? "\(name)运行中 · 应用需保持运行" : (result.result?.message ?? result.scan.status)
+                        if self.configurationRevision == revision {
+                            self.status = animated ? "\(name)运行中 · 应用需保持运行" : (result.result?.message ?? result.scan.status)
+                        }
                         }
                         hasPublishedStart = true
                     }
